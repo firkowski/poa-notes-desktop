@@ -1,0 +1,23 @@
+.poa-menu { width: 22em; }
+.poa-header { padding: 0 12px 3px 12px; }
+.poa-title { font-weight: bold; font-size: 1.15em; padding: 6px; border-radius: 8px; }
+.poa-title:hover, .poa-title:focus, .poa-settings:hover, .poa-settings:focus { background-color: rgba(128, 128, 128, 0.25); }
+.poa-settings { padding: 7px; border-radius: 99px; }
+.poa-scroll { max-height: 30em; }
+.poa-rows { padding: 0 6px; }
+
+.poa-row { padding: 5px 12px; }
+.poa-item { spacing: 9px; }
+.poa-task { border-radius: 8px; }
+.poa-task:hover, .poa-task:focus { background-color: rgba(128, 128, 128, 0.2); }
+.poa-task:active { background-color: rgba(128, 128, 128, 0.35); }
+.poa-check { icon-size: 1.25em; }
+.poa-heading { font-weight: bold; padding-top: 9px; }
+.poa-heading-1 { font-size: 1.2em; }
+.poa-heading-2 { font-size: 1.1em; }
+.poa-code, .poa-table { font-family: monospace; }
+.poa-rule { height: 1px; margin: 8px 12px; padding: 0; background-color: rgba(128, 128, 128, 0.4); }
+
+.poa-message, .poa-notice { padding: 6px 18px; }
+.poa-menu > .button { margin: 6px 18px; }
+.poa-entry { margin: 9px 12px 6px 12px; }

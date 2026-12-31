@@ -1,0 +1,9 @@
+{
+  "uuid": "poa-notes@firkowski.github.io",
+  "name": "Poa Notes",
+  "description": "A list from your folder of Markdown notes in the top bar. Tick things off and add new ones with a click.",
+  "url": "https://github.com/firkowski/poa-notes-desktop",
+  "settings-schema": "org.gnome.shell.extensions.poa-notes",
+  "shell-version": ["46", "47", "48", "49", "50", "51"],
+  "version-name": "0.1"
+}
