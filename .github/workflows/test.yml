@@ -1,0 +1,29 @@
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: npm test
+      # Ubuntu 24.04 comes with GNOME 46, the oldest version that has to work.
+      - run: >-
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends
+          gnome-shell gjs gir1.2-adw-1 gnome-shell-extension-prefs dconf-gsettings-backend
+          adwaita-icon-theme fonts-dejavu-core librsvg2-common libgl1-mesa-dri python3-dbusmock zip
+      - run: gjs -m tests/files.js
+      - run: tests/shell/run.sh dropdown.js
+      - run: tests/shell/run.sh settings.js
+      - run: ./build.sh

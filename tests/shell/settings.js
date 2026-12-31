@@ -3,7 +3,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import System from 'system';
 
-import {click, key, move, run, screenshot, sleep, start, until, UUID} from './shell.js';
+import {click, key, run, screenshot, sleep, start, until, UUID} from './shell.js';
 
 const home = GLib.get_home_dir();
 const folder = GLib.build_filenamev([home, 'Notes']);
@@ -54,6 +54,9 @@ async function main() {
     await click(...styled('poa-settings'));
     const title = await until('the settings window', () => run(`return global.get_window_actors()
         .map(it => it.meta_window.title).find(it => it?.includes('Poa'));`));
+    // GNOME doesn't always give a new window the focus, and then the first click only does that.
+    run("Main.activateWindow(global.get_window_actors().find(it => it.meta_window.title?.includes('Poa')).meta_window);");
+    await until('the focus', () => run("return !!global.display.focus_window?.title.includes('Poa');"));
     await sleep(800);
     await screenshot('6-settings');
     print(`ok - the settings open (${title})`);
@@ -61,8 +64,6 @@ async function main() {
     // To the list of notes, and pick another one by typing its name.
     const [x, y, width] = run(`const it = global.get_window_actors().find(it => it.meta_window.title?.includes('Poa')).meta_window.get_frame_rect();
         return [it.x, it.y, it.width];`);
-    await move(x + width / 2, y + 255);
-    await sleep(300);
     await click(x + width / 2, y + 255);
     await sleep(500);
     await screenshot('7-notes');

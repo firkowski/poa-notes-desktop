@@ -1,0 +1,44 @@
+# Pushing a tag such as v0.1 tests and packs that version and prepares a draft release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  release:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the version and changelog
+        run: |
+          version=$(jq -r '."version-name"' extension/metadata.json)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but version-name is $version"
+            exit 1
+          fi
+          awk -v heading="## $version" '$0 == heading { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error::CHANGELOG.md has no section \"## $version\""
+            exit 1
+          fi
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libglib2.0-bin zip
+      - run: ./build.sh
+      - name: Prepare a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME" dist/*.zip --repo "$GITHUB_REPOSITORY"
+          --verify-tag --draft --title "Poa for GNOME ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
