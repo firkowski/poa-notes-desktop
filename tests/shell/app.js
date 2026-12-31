@@ -119,6 +119,46 @@ runAll({
         await holds('Lists/Shopping.md', '- [ ] 🥚🥚 eggs**six**');
     },
 
+    async 'boxes and bullets behave like one character'() {
+        const path = 'Lists/Shopping.md';
+        const start = async text => {
+            write(path, text);
+            await sleep(400);
+            await ctrl('End');
+        };
+        await start('- [ ] a\n- [ ] 🥚');
+        await key('Clutter.KEY_Home');
+        await type('1');
+        await holds(path, '- [ ] a\n- [ ] 1🥚');
+        // Left of the text comes the end of the line above.
+        await key('Clutter.KEY_Home');
+        await key('Clutter.KEY_Left');
+        await type('2');
+        await holds(path, '- [ ] a2\n- [ ] 1🥚');
+        await key('Clutter.KEY_Home');
+        await type('\n');
+        await holds(path, '- [ ] \n- [ ] a2\n- [ ] 1🥚');
+        await key('Clutter.KEY_Up');
+        await type('new');
+        await holds(path, '- [ ] new\n- [ ] a2\n- [ ] 1🥚');
+        await key('Clutter.KEY_Home');
+        await key('Clutter.KEY_BackSpace');
+        await holds(path, 'new\n- [ ] a2\n- [ ] 1🥚');
+        await ctrl('z');
+        await holds(path, '- [ ] new\n- [ ] a2\n- [ ] 1🥚');
+
+        await start('1. [ ] a\n  * b');
+        await key('Clutter.KEY_Home');
+        await ctrl('BackSpace');
+        await key('Clutter.KEY_Up');
+        await key('Clutter.KEY_Home');
+        await key('Clutter.KEY_BackSpace');
+        await holds(path, '1. a\n  b');
+        await start('');
+        await type('- one\n- [ ] two');
+        await holds(path, '- one\n- - [ ] two');
+    },
+
     async 'a click ticks'() {
         write('Lists/Shopping.md', '- [ ] a\n- [ ] 🥚 b\n- [ ] c\n');
         await sleep(400);

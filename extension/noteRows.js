@@ -51,23 +51,26 @@ const escape = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').rep
     // Markup can't hold these at all, and would show nothing.
     .replace(/[\0-\x08\x0B\x0C\x0E-\x1F]/g, '\uFFFD');
 
-/** The rows of a note. [onTick] gets the row of the task that was clicked. */
+/** The rows of a note. [onTick] and [onDelete] get the row of the task that was clicked. */
 export const NoteRows = GObject.registerClass(
 class PoaNoteRows extends St.BoxLayout {
     #icons;
     #onTick;
+    #onDelete;
     #shown = [];
 
-    constructor(iconFolder, onTick) {
+    constructor(iconFolder, {onTick, onDelete}) {
         super({style_class: 'poa-rows', x_expand: true});
         this.layout_manager.orientation = Clutter.Orientation.VERTICAL;
         const icon = name => Gio.icon_new_for_string(iconFolder.get_child(`${name}.svg`).get_path());
         this.#icons = {open: icon('poa-task-open-symbolic'), done: icon('poa-task-done-symbolic')};
         this.#onTick = onTick;
+        this.#onDelete = onDelete;
     }
 
     /** Only touches what changed, so that the scroll position and the keyboard focus stay put. */
     show(rows) {
+        const focus = this.#focus();
         rows.forEach((row, i) => {
             const old = this.#shown[i];
             if (old && looksLike(old.row, row)) {
@@ -77,17 +80,23 @@ class PoaNoteRows extends St.BoxLayout {
             const entry = {row};
             entry.actor = this.#build(entry);
             if (old) {
-                const focused = old.actor.has_key_focus();
                 this.replace_child(old.actor, entry.actor);
                 old.actor.destroy();
-                if (focused)
-                    entry.actor.grab_key_focus();
             } else {
                 this.add_child(entry.actor);
             }
             this.#shown[i] = entry;
         });
         this.#shown.splice(rows.length).forEach(({actor}) => actor.destroy());
+        if (focus)
+            this.#shown[Math.min(focus.row, rows.length - 1)]?.actor.get_child_at_index(focus.button)?.grab_key_focus();
+    }
+
+    /** Which button of which row has the keyboard focus, or null. */
+    #focus() {
+        const focused = global.stage.key_focus;
+        const row = focused ? this.#shown.findIndex(({actor}) => actor === focused.get_parent()) : -1;
+        return row < 0 ? null : {row, button: this.#shown[row].actor.get_children().indexOf(focused)};
     }
 
     #build(entry) {
@@ -123,13 +132,23 @@ class PoaNoteRows extends St.BoxLayout {
         const button = new St.Button({
             child: box,
             style_class: 'poa-row poa-task',
-            style: indent(row),
             can_focus: true,
             x_expand: true,
             accessible_name: `${row.text}, ${row.checked ? 'done' : 'not done'}`,
         });
         button.connect('clicked', () => this.#onTick(entry.row));
-        return button;
+        const remove = new St.Button({
+            child: new St.Icon({icon_name: 'window-close-symbolic'}),
+            style_class: 'poa-delete',
+            can_focus: true,
+            y_align: Clutter.ActorAlign.START,
+            accessible_name: `Delete ${row.text}`,
+        });
+        remove.connect('clicked', () => this.#onDelete(entry.row));
+        const line = new St.BoxLayout({x_expand: true, style: indent(row)});
+        line.add_child(button);
+        line.add_child(remove);
+        return line;
     }
 });
 

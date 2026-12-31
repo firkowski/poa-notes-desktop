@@ -2,6 +2,7 @@ import Gio from 'gi://Gio';
 
 import * as Editing from './core/editing.js';
 import {parse} from './core/markdown.js';
+import {merge} from './core/merge.js';
 import * as Names from './core/noteNames.js';
 import {isCancelled, NoteProblem, Vault} from './core/vault.js';
 
@@ -61,6 +62,22 @@ export class ShownNote {
 
     async add(title) {
         return this.#change(text => Editing.addTask(text, title));
+    }
+
+    /**
+     * Deletes a task. Returns a function that brings it back, also if the note has changed since, or
+     * null if the task isn't there any more. That function returns false if it can't be done.
+     */
+    async remove(row) {
+        const vault = this.#vault;
+        let before;
+        let after;
+        const removed = await this.#change(text => {
+            before = text;
+            return (after = Editing.removeTask(text, row.line, row.source));
+        });
+        const undo = async () => vault === this.#vault && this.#change(text => merge(after, before, text));
+        return removed ? undo : null;
     }
 
     async #change(edit) {

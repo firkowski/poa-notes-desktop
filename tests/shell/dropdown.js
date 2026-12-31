@@ -80,6 +80,23 @@ const steps = {
         await screenshot('3-added');
     },
 
+    async 'a task can be deleted, and brought back'() {
+        const before = read();
+        const remove = i => position(`styled('poa-delete')[${i}]`);
+        await click(...remove(1));
+        await until('two tasks to go', () => !read().includes('Eggs') && !read().includes('Free range'));
+        await until('the rows to go', () => tasks().join() === 'Milk & honey,Tea,Jam,Bread');
+        await screenshot('3b-deleted');
+        // Something else happens to the note before it is undone.
+        write(`${read()}- [ ] Later\n`);
+        await until('the other row', () => tasks().length === 5);
+        await sleep(300); // Until the rows below have made room for it.
+        await click(...position("styled('poa-undo')[0]"));
+        await until('the tasks', () => read() === `${before}- [ ] Later\n`);
+        await until('the notice to go', () => inList("return !styled('poa-undo').length;"));
+        equal(inList('return list.menu.isOpen;'), true, 'the open menu');
+    },
+
     async 'changes from another device appear by themselves'() {
         // Syncthing writes a hidden file first and then moves it into place.
         const temporary = GLib.build_filenamev([folder, 'Lists', '.syncthing.Shopping.md.tmp']);
@@ -97,6 +114,32 @@ const steps = {
         await until('the message', () => message() === 'All done');
         settings.set_boolean('hide-done', false);
         await until('all rows', () => tasks().join() === 'Once more,Old');
+    },
+
+    async 'another note can be chosen in the menu'() {
+        const choices = () => inList("return styled('poa-choice').map(it => it.accessible_name);");
+        GLib.file_set_contents(GLib.build_filenamev([folder, 'Ideas.md']), '- [ ] Bamboo\n');
+        GLib.file_set_contents(GLib.build_filenamev([folder, 'Trip.md']), '- [ ] Tent\n');
+        await click(...position("styled('poa-choose')[0]"));
+        await until('the notes', () => choices().toSorted().join() === 'Ideas,Shopping,Trip');
+        equal(tasks().length, 0, 'the tasks behind it');
+        await screenshot('3c-choose');
+        await type('sho');
+        await until('the match', () => choices().join() === 'Shopping');
+        await type('x');
+        await until('no match', () => choices().length === 0);
+        await key('Clutter.KEY_BackSpace');
+        for (let i = 0; i < 3; i++)
+            await key('Clutter.KEY_BackSpace');
+        await until('all notes', () => choices().length === 3);
+        await click(...position("styled('poa-choice').find(it => it.accessible_name === 'Trip')"));
+        await until('the other note', () => tasks().join() === 'Tent');
+        equal(settings.get_string('panel-note'), 'Trip.md', 'the setting');
+        await click(...position("styled('poa-choose')[0]"));
+        await until('the notes', () => choices().length === 3);
+        await type('shopping\n');
+        await until('the first note again', () => tasks().join() === 'Once more,Old');
+        equal(inList('return list.menu.isOpen;'), true, 'the open menu');
     },
 
     async 'a deleted note is noticed, and its return too'() {

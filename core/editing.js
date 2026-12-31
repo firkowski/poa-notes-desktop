@@ -120,19 +120,42 @@ function setTask(line, done) {
  */
 export function toggleTaskLine(text, lineIndex, expected) {
     const found = task.exec(expected);
-    if (!found)
-        return null;
     const lines = text.split('\n');
-    let index = -1;
-    lines.forEach((line, i) => {
-        if (withoutReturn(line) === expected && (index < 0 || Math.abs(i - lineIndex) < Math.abs(index - lineIndex)))
-            index = i;
-    });
+    const index = found ? findLine(lines, lineIndex, expected) : -1;
     if (index < 0)
         return null;
     const ending = lines[index].slice(expected.length);
     lines[index] = setTask(expected, isBlank(found[2])) + ending;
     return lines.join('\n');
+}
+
+/** Takes out a task, found like in [toggleTaskLine], along with everything indented below it. */
+export function removeTask(text, lineIndex, expected) {
+    const lines = text.split('\n');
+    const index = task.test(expected) ? findLine(lines, lineIndex, expected) : -1;
+    if (index < 0)
+        return null;
+    lines.splice(index, endOfItem(lines, index) - index);
+    return lines.join('\n');
+}
+
+function findLine(lines, near, expected) {
+    let index = -1;
+    lines.forEach((line, i) => {
+        if (withoutReturn(line) === expected && (index < 0 || Math.abs(i - near) < Math.abs(index - near)))
+            index = i;
+    });
+    return index;
+}
+
+const indentation = line => /^\s*/.exec(line)[0].length;
+
+/** The line after the item at [index]. Whatever is indented further belongs to it. */
+function endOfItem(lines, index) {
+    let end = index + 1;
+    while (end < lines.length && !isBlank(lines[end]) && indentation(lines[end]) > indentation(lines[index]))
+        end++;
+    return end;
 }
 
 /** Only files that mix line endings still have these; their rows are shown without. */
@@ -158,10 +181,6 @@ export function addTask(text, title) {
     const [, indent, mark, number, delimiter, gap] = listItem.exec(sibling.source);
     const marker = mark ?? `${BigInt(number) + 1n}${delimiter}`;
     const ending = lines[sibling.line].slice(sibling.source.length);
-    // Whatever is indented further belongs to that task.
-    let at = sibling.line + 1;
-    while (at < lines.length && !isBlank(lines[at]) && /^\s*/.exec(lines[at])[0].length > indent.length)
-        at++;
-    lines.splice(at, 0, `${indent}${marker}${gap}[ ] ${name}${ending}`);
+    lines.splice(endOfItem(lines, sibling.line), 0, `${indent}${marker}${gap}[ ] ${name}${ending}`);
     return lines.join('\n');
 }

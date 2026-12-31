@@ -1,11 +1,12 @@
 import Adw from 'gi://Adw?version=1';
 import Gdk from 'gi://Gdk?version=4.0';
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import Gtk from 'gi://Gtk?version=4.0';
 
 import * as Editing from './core/editing.js';
 import {merge} from './core/merge.js';
-import {findBox, Highlighter} from './highlighter.js';
+import {NoteView} from './noteView.js';
 import {fromPoints, toPoints} from './offsets.js';
 
 const SAVE_DELAY_MS = 800;
@@ -41,14 +42,14 @@ export class Editor {
 
     constructor(events) {
         this.#events = events;
-        this.#view = new Gtk.TextView({
+        this.#view = new NoteView({
             wrap_mode: Gtk.WrapMode.WORD_CHAR,
             top_margin: 12, bottom_margin: 48, left_margin: 18, right_margin: 18,
             pixels_below_lines: 4,
             css_classes: ['poa-editor'],
         });
         this.#buffer = this.#view.buffer;
-        this.#highlighter = new Highlighter(this.#buffer);
+        this.#highlighter = this.#view.highlighter;
         this.widget = new Gtk.ScrolledWindow({
             child: new Adw.ClampScrollable({child: this.#view, maximum_size: 760}),
             hscrollbar_policy: Gtk.PolicyType.NEVER,
@@ -61,6 +62,7 @@ export class Editor {
         });
         this.#buffer.connect_after('delete-range', (_buffer, start) => this.#changed(start.get_offset(), start.get_offset()));
         this.#listenToKeys();
+        this.#keepOutOfMarkers();
         this.#listenToClicks();
         this.#followTheme();
     }
@@ -262,10 +264,9 @@ export class Editor {
 
     #selection() {
         const [, start, end] = this.#buffer.get_selection_bounds();
-        const cursor = () => this.#buffer.get_iter_at_mark(this.#buffer.get_insert());
         return this.#buffer.has_selection
             ? [start, end].map(it => fromPoints(this.#text, it.get_offset()))
-            : Array(2).fill(fromPoints(this.#text, cursor().get_offset()));
+            : Array(2).fill(fromPoints(this.#text, this.#cursor().get_offset()));
     }
 
     /** One step to undo, whatever it consists of. */
@@ -300,6 +301,18 @@ export class Editor {
         if (!this.#view.editable)
             return;
         const [start, end] = this.#selection();
+        const marker = this.#markerBeforeCursor();
+        if (marker && !marker.endIter.ends_line()) {
+            // At the beginning of an item, that makes room for another one above it.
+            const from = marker.endIter.copy();
+            from.set_line_offset(0);
+            const item = this.#buffer.get_text(from, marker.endIter, true).replace(/\[.\]/u, '[ ]');
+            const at = fromPoints(this.#text, from.get_offset());
+            const cursor = start + item.length + 1;
+            this.#apply({start: at, end: at, replacement: `${item}\n`, selectionStart: cursor, selectionEnd: cursor});
+            this.#showCursor();
+            return;
+        }
         this.#buffer.begin_user_action();
         this.#apply({start, end, replacement: '\n', selectionStart: start + 1, selectionEnd: start + 1});
         this.#apply(Editing.continueList(this.#text, start + 1));
@@ -321,38 +334,74 @@ export class Editor {
         this.#view.add_controller(keys);
     }
 
-    // --- Boxes to click
+    // --- Boxes and bullets
 
-    /** The box at a place in the view, as `{at, checked}` with the index of its mark, or null. */
-    #boxAt(x, y) {
-        const [isText, iter] = this.#view.get_iter_at_location(
-            ...this.#view.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, x, y));
-        if (!isText)
-            return null;
-        const index = fromPoints(this.#text, iter.get_offset());
-        const start = index === 0 ? 0 : this.#text.lastIndexOf('\n', index - 1) + 1;
-        const nextBreak = this.#text.indexOf('\n', index);
-        const box = findBox(this.#text.slice(start, nextBreak < 0 ? undefined : nextBreak));
-        if (!box || index < start + box.start || index >= start + box.end)
-            return null;
-        return {at: start + box.start + 1, length: box.end - box.start - 2, checked: box.checked};
+    #cursor() {
+        return this.#buffer.get_iter_at_mark(this.#buffer.get_insert());
+    }
+
+    /** The marker that ends right where the cursor is, or null. */
+    #markerBeforeCursor() {
+        const marker = this.#buffer.has_selection ? null : this.#view.markerAt(this.#cursor());
+        return marker?.endIter.equal(this.#cursor()) ? marker : null;
+    }
+
+    /** What is drawn as one thing also behaves like one: the cursor is never inside or before it. */
+    #keepOutOfMarkers() {
+        this.#buffer.connect('mark-set', (_buffer, iter, mark) => {
+            if (this.#loading || mark !== this.#buffer.get_insert() || this.#buffer.has_selection)
+                return;
+            const marker = this.#view.markerAt(iter);
+            if (marker && iter.compare(marker.endIter) < 0)
+                this.#buffer.place_cursor(marker.endIter);
+        });
+
+        // Going left from there leads to the line above.
+        const {LOGICAL_POSITIONS, VISUAL_POSITIONS, WORDS} = Gtk.MovementStep;
+        this.#view.connect('move-cursor', (view, step, count, extend) => {
+            if (extend || count >= 0 || ![LOGICAL_POSITIONS, VISUAL_POSITIONS, WORDS].includes(step) || !this.#markerBeforeCursor())
+                return;
+            GObject.signal_stop_emission_by_name(view, 'move-cursor');
+            const to = this.#cursor();
+            to.set_line_offset(0);
+            if (to.backward_char())
+                this.#buffer.place_cursor(to);
+            this.#showCursor();
+        });
+
+        const removeMarker = signal => {
+            const marker = this.#view.editable ? this.#markerBeforeCursor() : null;
+            if (!marker)
+                return;
+            GObject.signal_stop_emission_by_name(this.#view, signal);
+            this.#buffer.begin_user_action();
+            this.#buffer.delete(marker.startIter, marker.endIter);
+            this.#buffer.end_user_action();
+        };
+        this.#view.connect('backspace', () => removeMarker('backspace'));
+        this.#view.connect('delete-from-cursor', (_view, _type, count) => count < 0 && removeMarker('delete-from-cursor'));
     }
 
     #listenToClicks() {
-        const click = new Gtk.GestureClick();
-        click.connect('released', (_click, presses, x, y) => {
-            const box = presses === 1 && !this.#buffer.has_selection ? this.#boxAt(x, y) : null;
+        // Before the text field, which would move the cursor.
+        const click = new Gtk.GestureClick({propagation_phase: Gtk.PropagationPhase.CAPTURE});
+        click.connect('pressed', (_click, _presses, x, y) =>
+            click.set_state(this.#view.boxAt(x, y) ? Gtk.EventSequenceState.CLAIMED : Gtk.EventSequenceState.DENIED));
+        click.connect('released', (_click, _presses, x, y) => {
+            const box = this.#view.boxAt(x, y);
             if (!box)
                 return;
-            const [cursor] = this.#selection();
-            this.#apply({start: box.at, end: box.at + box.length, replacement: box.checked ? ' ' : 'x',
-                selectionStart: cursor, selectionEnd: cursor});
+            // `x] ` or ` ] ` is what the box ends with.
+            const end = fromPoints(this.#text, box.endIter.get_offset());
+            const at = this.#text.lastIndexOf(']', end) - 1;
+            const [selectionStart, selectionEnd] = this.#selection();
+            this.#apply({start: at, end: at + 1, replacement: box.checked ? ' ' : 'x', selectionStart, selectionEnd});
         });
         this.#view.add_controller(click);
 
         const motion = new Gtk.EventControllerMotion();
         motion.connect('motion', (_motion, x, y) =>
-            this.#view.set_cursor_from_name(this.#boxAt(x, y) ? 'pointer' : 'text'));
+            this.#view.set_cursor_from_name(this.#view.boxAt(x, y) ? 'pointer' : 'text'));
         this.#view.add_controller(motion);
     }
 
@@ -362,10 +411,7 @@ export class Editor {
 
     #followTheme() {
         const style = Adw.StyleManager.get_default();
-        const update = () => {
-            const [, accent] = this.#view.get_style_context().lookup_color('accent_color');
-            this.#highlighter.setColors(this.#view.get_color(), accent);
-        };
+        const update = () => this.#view.updateColors();
         // The new colors only arrive after the signal.
         const later = () => GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
             update();

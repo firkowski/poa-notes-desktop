@@ -2,7 +2,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-import {findBox} from '../app/highlighter.js';
+import {findMarker} from '../app/highlighter.js';
 import {Notes} from '../app/notes.js';
 import {fromPoints, toPoints} from '../app/offsets.js';
 import {equal, runAll, temporaryFolder} from './check.js';
@@ -92,10 +92,11 @@ runAll({
         equal([0, 1, 2, 3, 4].map(it => fromPoints(text, it)), [0, 1, 3, 4, 6]);
     },
 
-    async 'finding boxes'() {
-        equal(findBox('- [ ] a'), {start: 2, end: 5, checked: false});
-        equal(findBox('  1. [x] a'), {start: 5, end: 8, checked: true});
-        equal(findBox('- [x]'), {start: 2, end: 5, checked: true});
-        equal([findBox('- a [ ]'), findBox('[ ] a'), findBox('- - -')], [null, null, null]);
+    async 'finding boxes and bullets'() {
+        equal(findMarker('- [ ] a'), {start: 0, end: 6, type: 'box', checked: false});
+        equal(findMarker('  1. [x] a'), {start: 5, end: 9, type: 'numberedBox', checked: true});
+        equal(findMarker('\t* a'), {start: 1, end: 3, type: 'dot', checked: false});
+        equal(findMarker('- a [ ] b'), {start: 0, end: 2, type: 'dot', checked: false});
+        equal(['[ ] a', '- - -', '1. a', '-', 'a'].map(findMarker), [null, null, null, null, null]);
     },
 }, remove);

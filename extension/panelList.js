@@ -5,6 +5,7 @@ import St from 'gi://St';
 
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
+import {NoteChooser} from './noteChooser.js';
 import {column, NoteRows, wrappingLabel} from './noteRows.js';
 import {openNote} from './openNote.js';
 import {ShownNote} from './shownNote.js';
@@ -12,32 +13,48 @@ import {ShownNote} from './shownNote.js';
 /** The icon in the top bar and the list that drops down from it. */
 export const PanelList = GObject.registerClass(
 class PoaPanelList extends PanelMenu.Button {
+    #settings;
     #note;
     #title;
+    #choose;
+    #chooser;
+    #list;
     #rows;
     #scroll;
     #message;
     #setup;
     #entry;
     #notice;
+    #undo;
+    #undoDelete = null;
 
     constructor(extension) {
         super(0.5, 'Poa Notes');
+        this.#settings = extension.getSettings();
         const icons = extension.dir.get_child('icons');
         const icon = Gio.icon_new_for_string(icons.get_child('poa-notes-symbolic.svg').get_path());
         this.add_child(new St.Icon({gicon: icon, style_class: 'system-status-icon'}));
         this.menu.box.add_style_class_name('poa-menu');
 
         this.#addHeader(extension);
+        // Either the note or the choice of notes is visible.
+        this.#list = column({x_expand: true});
+        this.#chooser = new NoteChooser(path => {
+            this.#settings.set_string('panel-note', path);
+            this.#showChooser(false);
+        });
+        this.menu.box.add_child(this.#list);
+        this.menu.box.add_child(this.#chooser);
         this.#addNote(icons, extension);
         this.#addEntry();
         this.menu.connect('open-state-changed', (_menu, open) => {
             this.#say('');
+            this.#showChooser(false);
             if (open && this.#entry.visible)
                 this.#entry.grab_key_focus();
         });
 
-        this.#note = new ShownNote(extension.getSettings(), 'panel-note', note => this.#show(note));
+        this.#note = new ShownNote(this.#settings, 'panel-note', note => this.#show(note));
         this.connect('destroy', () => this.#note.destroy());
     }
 
@@ -48,20 +65,28 @@ class PoaPanelList extends PanelMenu.Button {
             this.menu.close();
             openNote(this.#note.file);
         });
-        const settings = new St.Button({
-            child: new St.Icon({icon_name: 'emblem-system-symbolic', style_class: 'popup-menu-icon'}),
-            style_class: 'poa-settings',
-            can_focus: true,
-            accessible_name: 'Settings',
-        });
-        settings.connect('clicked', () => this.#openSettings(extension));
+        const button = (icon_name, accessible_name, onClick) => {
+            const it = new St.Button({
+                child: new St.Icon({icon_name, style_class: 'popup-menu-icon'}),
+                style_class: 'poa-button',
+                can_focus: true,
+                accessible_name,
+            });
+            it.connect('clicked', onClick);
+            return it;
+        };
+        this.#choose = button('view-list-symbolic', 'Choose Note', () => this.#showChooser(!this.#chooser.visible));
+        this.#choose.add_style_class_name('poa-choose');
+        const settings = button('emblem-system-symbolic', 'Settings', () => this.#openSettings(extension));
+        settings.add_style_class_name('poa-settings');
         header.add_child(this.#title);
+        header.add_child(this.#choose);
         header.add_child(settings);
         this.menu.box.add_child(header);
     }
 
     #addNote(icons, extension) {
-        this.#rows = new NoteRows(icons, row => this.#tick(row));
+        this.#rows = new NoteRows(icons, {onTick: row => this.#tick(row), onDelete: row => this.#delete(row)});
         this.#scroll = new St.ScrollView({
             child: this.#rows,
             style_class: 'poa-scroll',
@@ -69,21 +94,40 @@ class PoaPanelList extends PanelMenu.Button {
             vscrollbar_policy: St.PolicyType.AUTOMATIC,
             overlay_scrollbars: true,
         });
-        this.menu.box.add_child(this.#scroll);
+        this.#list.add_child(this.#scroll);
 
         this.#message = column({style_class: 'poa-message'});
         this.#setup = new St.Button({label: 'Open Settings', style_class: 'button', can_focus: true, x_align: Clutter.ActorAlign.START});
         this.#setup.connect('clicked', () => this.#openSettings(extension));
-        this.menu.box.add_child(this.#message);
-        this.menu.box.add_child(this.#setup);
+        this.#list.add_child(this.#message);
+        this.#list.add_child(this.#setup);
     }
 
     #addEntry() {
-        this.#notice = new St.Label({style_class: 'poa-notice', visible: false});
+        this.#notice = new St.Label({style_class: 'poa-notice', x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        this.#undo = new St.Button({label: 'Undo', style_class: 'poa-undo', can_focus: true});
+        this.#undo.connect('clicked', () => this.#undoLast());
+        const notice = new St.BoxLayout({visible: false});
+        notice.add_child(this.#notice);
+        notice.add_child(this.#undo);
         this.#entry = new St.Entry({hint_text: 'Add item', style_class: 'poa-entry', can_focus: true, x_expand: true});
         this.#entry.clutter_text.connect('activate', () => this.#add());
-        this.menu.box.add_child(this.#notice);
-        this.menu.box.add_child(this.#entry);
+        this.#list.add_child(notice);
+        this.#list.add_child(this.#entry);
+    }
+
+    #showChooser(show) {
+        const wasOpen = this.#chooser.visible;
+        this.#list.visible = !show;
+        this.#choose.checked = show;
+        if (show) {
+            this.#say('');
+            this.#chooser.open(this.#settings.get_string('folder'), this.#settings.get_string('panel-note'));
+        } else {
+            this.#chooser.close();
+            if (wasOpen && this.#entry.visible)
+                this.#entry.grab_key_focus();
+        }
     }
 
     #openSettings(extension) {
@@ -101,12 +145,16 @@ class PoaPanelList extends PanelMenu.Button {
         if (note.message)
             this.#message.add_child(wrappingLabel({text: note.message}));
         this.#setup.visible = note.needsSetup;
+        this.#choose.visible = !!this.#settings.get_string('folder');
         this.#entry.visible = !note.needsSetup;
     }
 
-    #say(text) {
+    /** With [undo], a button beside the text calls that. */
+    #say(text, undo = null) {
         this.#notice.text = text;
-        this.#notice.visible = !!text;
+        this.#notice.get_parent().visible = !!text;
+        this.#undo.visible = !!undo;
+        this.#undoDelete = undo;
     }
 
     async #tick(row) {
@@ -114,6 +162,28 @@ class PoaPanelList extends PanelMenu.Button {
         try {
             if (!await this.#note.tick(row))
                 this.#say('That item has changed since');
+        } catch (error) {
+            this.#failed(error);
+        }
+    }
+
+    async #delete(row) {
+        this.#say('');
+        try {
+            const undo = await this.#note.remove(row);
+            this.#say(undo ? `Deleted “${row.text}”` : 'That item has changed since', undo);
+        } catch (error) {
+            this.#failed(error);
+        }
+    }
+
+    async #undoLast() {
+        const undo = this.#undoDelete;
+        this.#say('');
+        this.#entry.grab_key_focus();
+        try {
+            if (!await undo())
+                this.#say('The list has changed too much to undo that');
         } catch (error) {
             this.#failed(error);
         }

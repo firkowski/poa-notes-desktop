@@ -134,7 +134,7 @@ class PoaWindow extends Adw.ApplicationWindow {
         this.#contentPages.add_named(new Adw.StatusPage({title: 'No Note Open', icon_name: 'document-edit-symbolic'}), 'none');
         this.#contentPages.add_named(this.#editor.widget, 'editor');
 
-        const content = new Adw.ToolbarView({content: this.#contentPages});
+        const content = new Adw.ToolbarView({content: this.#contentPages, css_classes: ['poa-content']});
         content.add_top_bar(header);
         content.add_top_bar(this.#banner);
         return content;

@@ -7,7 +7,8 @@ files in a folder you choose.
 <p><img src="docs/dropdown.png" width="340" alt="A shopping list that drops down from the GNOME top bar">
 <img src="docs/app.png" width="640" alt="The Poa Notes app with a list of notes and an editor"></p>
 
-- **Tick and add** right in the menu. After Enter, the next item can be typed straight away.
+- **Tick, add and delete** right in the menu. After Enter, the next item can be typed straight away.
+- **Switch notes** with the button next to the settings.
 - **All notes in one app:** search, write, rename and delete. Everything is saved while you type.
 - **Always up to date:** changes from Syncthing, Obsidian or any other editor appear by themselves.
 - **Made for syncing:** if a note changes on two devices at once, both changes are kept. If they touch
@@ -35,6 +36,7 @@ To update, do the same with the newer version. To remove Poa, run `./install.sh 
 ## Good to know
 
 - New items go below the last open task, so finished ones can stay at the end of the note.
+- Deleting a task in the menu also deletes what is indented below it. **Undo** brings everything back.
 - Clicking the title in the top bar opens the whole note in the app.
 - Deleted notes go to the `.trash` folder inside your notes folder, where Obsidian puts them too.
 - Very long notes are cut off after 250 lines in the menu.
@@ -45,7 +47,7 @@ To update, do the same with the newer version. To remove Poa, run `./install.sh 
 | --- | --- |
 | Ctrl+N | New note |
 | Ctrl+F | Search |
-| Ctrl+Enter, or a click on `[ ]` | Tick, or turn a line into a task |
+| Ctrl+Enter, or a click on the box | Tick, or turn a line into a task |
 | Ctrl+B, Ctrl+I | Bold, italic |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | F2 | Rename |

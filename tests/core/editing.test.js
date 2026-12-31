@@ -95,3 +95,13 @@ test('new tasks in a note without any', () => {
     assert.equal(Editing.addTask('a', ' \n '), null);
     assert.equal(Editing.addTask('', ' two\nlines '), '- [ ] two lines\n');
 });
+
+test('deletes a task with everything below it', () => {
+    const remove = Editing.removeTask;
+    assert.equal(remove('- [ ] a\n- [ ] b\n- [ ] c\n', 1, '- [ ] b'), '- [ ] a\n- [ ] c\n');
+    assert.equal(remove('- [ ] a\n  - [x] b\n    more\n- [ ] c', 0, '- [ ] a'), '- [ ] c');
+    assert.equal(remove('- [ ] a\n  - [ ] b\n- [ ] c', 1, '  - [ ] b'), '- [ ] a\n- [ ] c');
+    assert.equal(remove('new\n- [ ] a\r\n\ntext', 0, '- [ ] a'), 'new\n\ntext');
+    assert.equal(remove('- [x] a', 0, '- [ ] a'), null);
+    assert.equal(remove('text', 0, 'text'), null);
+});

@@ -7,6 +7,9 @@ import {toPoints} from './offsets.js';
 /** Beyond this, styling everything would make typing noticeably slow. */
 const MAX_LINE = 5000;
 
+/** Pango draws fully transparent text as if it were opaque. */
+const HIDDEN = 'rgba(128, 128, 128, 0.005)';
+
 const HEADING = /^ {0,3}(#{1,6})\s/;
 const MARKER = /^\s*((?:[-*+]|\d+[.)])(?:\s+(\[.\]))?)\s/u;
 const QUOTE = /^ {0,3}>/;
@@ -22,13 +25,21 @@ const INLINE = [
     [/(?<!\S)#(?=[\p{L}\p{N}_/-]*[^\d\s])[\p{L}\p{N}_/-]+/gu, 'accent'],
 ];
 
-/** Where the box of the task on [line] is, as `{start, end, checked}`, or null. */
-export function findBox(line) {
-    const marker = isRule(line) ? null : MARKER.exec(`${line} `);
-    if (!marker?.[2])
+/**
+ * What is drawn in place of the beginning of [line]: a box for a task such as `- [ ] `, or a dot for
+ * a bullet such as `- `. `start` and `end` say which characters that covers. Null if there is none.
+ */
+export function findMarker(line) {
+    const match = isRule(line) ? null : MARKER.exec(line);
+    if (!match)
         return null;
-    const start = marker[0].lastIndexOf(marker[2]);
-    return {start, end: start + marker[2].length, checked: marker[2][1].trim() !== ''};
+    const [all, mark, box] = match;
+    const numbered = /^\d/.test(mark);
+    if (numbered && !box)
+        return null;
+    // A box stands in for the bullet too, but a number stays readable beside it.
+    const start = numbered ? all.lastIndexOf(box) : all.indexOf(mark);
+    return {start, end: all.length, type: numbered ? 'numberedBox' : box ? 'box' : 'dot', checked: !!box && box[1].trim() !== ''};
 }
 
 /** Styles Markdown source as it is typed, leaving every character in place. */
@@ -55,6 +66,11 @@ export class Highlighter {
             heading1: tag({scale: 1.4}),
             heading2: tag({scale: 1.25}),
             heading3: tag({scale: 1.12}),
+            // Hidden below what is drawn there, and equally wide whether it is `[ ]` or `[x]`. The
+            // sizes make room for the box: `- [ ]` has more characters than the `[ ]` after a number.
+            box: tag({family: 'monospace', scale: 0.42, foreground: HIDDEN}),
+            numberedBox: tag({family: 'monospace', scale: 0.7, foreground: HIDDEN}),
+            dot: tag({family: 'monospace', foreground: HIDDEN}),
         };
     }
 
@@ -69,6 +85,11 @@ export class Highlighter {
         this.#tags.accent.foreground_rgba = accent;
         this.#tags.code.background_rgba = faded(text, 0.08);
         this.#tags.highlight.background = 'rgba(245, 197, 66, 0.33)';
+    }
+
+    /** Whether a marker is drawn at [iter]. Inside code, for example, none is. */
+    hasMarker(iter) {
+        return ['box', 'numberedBox', 'dot'].some(it => iter.has_tag(this.#tags[it]));
     }
 
     /** Restyles the lines of [text] that [start] to [end] touches. */
@@ -106,13 +127,16 @@ export class Highlighter {
                 add(`heading${heading[1].length}`);
             add('faint', heading[0].length - 1 - heading[1].length, heading[0].length);
         }
-        const marker = isRule(line) ? null : MARKER.exec(line);
+        const item = isRule(line) ? null : MARKER.exec(line);
+        if (item)
+            add('accent', item[0].indexOf(item[1]), item[0].length);
+        const marker = findMarker(line);
         if (marker) {
-            const start = marker[0].indexOf(marker[1]);
-            add('accent', start, start + marker[1].length);
-            if (findBox(line)?.checked) {
-                add('faint', marker[0].length);
-                add('strike', marker[0].length);
+            // The space at the end keeps its size, and with it the height of a line without text.
+            add(marker.type, marker.start, marker.end - 1);
+            if (marker.checked) {
+                add('faint', marker.end);
+                add('strike', marker.end);
             }
         }
         if (QUOTE.test(line) || isRule(line))

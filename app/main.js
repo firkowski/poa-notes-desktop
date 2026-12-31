@@ -33,7 +33,10 @@ class PoaApplication extends Adw.Application {
         super.vfunc_startup();
         this.#settings = openSettings();
         const css = new Gtk.CssProvider();
-        css.load_from_string('.poa-editor { font-size: 1.1em; background: none; }');
+        css.load_from_string(`
+            .poa-content { background-color: @view_bg_color; color: @view_fg_color; }
+            .poa-editor { font-size: 1.1em; background: none; }
+        `);
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
 
         const about = new Gio.SimpleAction({name: 'about'});
