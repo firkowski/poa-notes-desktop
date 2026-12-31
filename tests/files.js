@@ -1,29 +1,13 @@
 /** Tests core/vault.js with real files: gjs -m tests/files.js */
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import System from 'system';
 
 import {addTask, toggleTaskLine} from '../core/editing.js';
 import {Vault} from '../core/vault.js';
+import {equal, runAll, sleep, temporaryFolder} from './check.js';
 
-const root = GLib.dir_make_tmp('poa-XXXXXX');
+const {root, at, read, write, remove} = temporaryFolder();
 const vault = new Vault(root);
-const at = path => GLib.build_filenamev([root, path]);
-const read = path => new TextDecoder().decode(GLib.file_get_contents(at(path))[1]);
-const write = (path, text) => {
-    GLib.mkdir_with_parents(GLib.path_get_dirname(at(path)), 0o755);
-    GLib.file_set_contents(at(path), text);
-};
-const sleep = ms => new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
-    resolve();
-    return GLib.SOURCE_REMOVE;
-}));
-
-function equal(actual, expected) {
-    const [a, b] = [actual, expected].map(it => JSON.stringify(it));
-    if (a !== b)
-        throw new Error(`expected ${b}, got ${a}`);
-}
 
 async function problem(path, inVault = vault) {
     try {
@@ -127,19 +111,4 @@ const tests = {
     },
 };
 
-const loop = new GLib.MainLoop(null, false);
-let failed = 0;
-(async () => {
-    for (const [name, run] of Object.entries(tests)) {
-        try {
-            await run();
-            print(`ok - ${name}`);
-        } catch (error) {
-            failed++;
-            print(`not ok - ${name}: ${error.message}\n${error.stack}`);
-        }
-    }
-})().finally(() => loop.quit());
-loop.run();
-GLib.spawn_sync(null, ['rm', '-r', root], null, GLib.SpawnFlags.SEARCH_PATH, null);
-System.exit(failed ? 1 : 0);
+runAll(tests, remove);

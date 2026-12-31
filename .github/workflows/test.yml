@@ -24,6 +24,7 @@ jobs:
           gnome-shell gjs gir1.2-adw-1 gnome-shell-extension-prefs dconf-gsettings-backend
           adwaita-icon-theme fonts-dejavu-core librsvg2-common libgl1-mesa-dri python3-dbusmock zip
       - run: gjs -m tests/files.js
+      - run: gjs -m tests/notes.js
       - run: tests/shell/run.sh dropdown.js
       - run: tests/shell/run.sh settings.js
-      - run: ./build.sh
+      - run: tests/shell/run.sh app.js

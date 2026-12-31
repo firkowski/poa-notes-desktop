@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Poa Notes
+Comment=Plain Markdown notes from a folder you choose
+Exec=gjs -m "@APP@/main.js" %f
+Icon=io.github.firkowski.PoaNotes
+Categories=GNOME;GTK;Office;Utility;
+Keywords=notes;markdown;list;todo;shopping;
+StartupNotify=true

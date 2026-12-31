@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- The launcher icon of the Android app on a rounded tile. -->
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="#1E5B3A"/>
+  <g transform="translate(64 64) scale(1.55) translate(-54 -54)">
+    <clipPath id="page"><path d="M39,30h30a5,5 0,0 1,5 5v38a5,5 0,0 1,-5 5h-30a5,5 0,0 1,-5 -5v-38a5,5 0,0 1,5 -5z"/></clipPath>
+    <path fill="#FFFFFF" d="M39,30h30a5,5 0,0 1,5 5v38a5,5 0,0 1,-5 5h-30a5,5 0,0 1,-5 -5v-38a5,5 0,0 1,5 -5z"/>
+    <path fill="none" stroke="#1E5B3A" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" d="M41,41l3,3l6,-6M55,41h12"/>
+    <g clip-path="url(#page)">
+      <path fill="#8CCB7A" d="M36,80C37,70 36,64 34.5,60C39.5,65 41,72 41,80zM46,80C46,69 47.5,61 51,54C51.5,63 51.5,72 51,80zM60,80C60,71 62,63 66,57C66,66 65.5,73 65,80zM69,80C69,74 71,68 74.5,64C74,70 73.5,75 73.5,80z"/>
+      <path fill="#3E9A55" d="M41,80C41,72 40.5,66 38,61C43.5,65 46,72 46.5,80zM53,80C53.5,71 56.5,64 60.5,60C59.5,67 59,74 58.5,80zM64,80C64,74 66,69 70,66C69,71 68.5,76 68.5,80zM48,80C48,74 46.5,70 44.5,67C49.5,69 52.5,74 53,80z"/>
+    </g>
+  </g>
+</svg>

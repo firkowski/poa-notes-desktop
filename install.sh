@@ -5,6 +5,9 @@
 set -eu
 cd "$(dirname "$0")"
 uuid=poa-notes@firkowski.github.io
+id=io.github.firkowski.PoaNotes
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+app=$data/poa-notes-desktop
 
 # GNOME only knows a new extension after the next login, so it can't simply be told to turn it on.
 switch() {
@@ -26,7 +29,8 @@ done
 if [ "${1:-}" = --remove ]; then
     switch off
     # Not with gnome-extensions, which only removes what GNOME has already found at login.
-    rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$uuid"
+    rm -rf "$data/gnome-shell/extensions/$uuid" "$app"
+    rm -f "$data/applications/$id.desktop" "$data/icons/hicolor/scalable/apps/$id.svg"
     echo "Poa is removed. Your notes are untouched."
     exit
 fi
@@ -41,4 +45,13 @@ if [ ! -f "$uuid.shell-extension.zip" ]; then
 fi
 gnome-extensions install --force "$uuid.shell-extension.zip"
 switch on
-echo "Poa is installed. Log out and in again, then click the new icon in the top bar."
+
+rm -rf "$app"
+mkdir -p "$data/applications" "$data/icons/hicolor/scalable/apps"
+cp -R app "$app"
+mv "$app/$id.svg" "$data/icons/hicolor/scalable/apps"
+sed "s|@APP@|$app|" "$app/$id.desktop" > "$data/applications/$id.desktop"
+rm "$app/$id.desktop"
+
+echo "Poa is installed. You can open Poa Notes right away."
+echo "For the list in the top bar, log out and in again."

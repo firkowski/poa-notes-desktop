@@ -36,11 +36,29 @@ export class NoteProblem extends Error {
     }
 }
 
-const isError = (error, code) => error instanceof GLib.Error && error.matches(Gio.IOErrorEnum, code);
+export const isError = (error, code) => error instanceof GLib.Error && error.matches(Gio.IOErrorEnum, code);
 export const isCancelled = error => isError(error, Gio.IOErrorEnum.CANCELLED);
 
-/** Changes wait for each other, so two quick ticks can't overwrite one another. */
 let lastChange = Promise.resolve();
+
+/** Changes wait for each other, so two quick ticks can't overwrite one another. */
+export function inTurn(change) {
+    const result = lastChange.then(change);
+    lastChange = result.catch(() => {});
+    return result;
+}
+
+/** Runs [change] again if the file it was based on turned out to be outdated when it was written. */
+export async function whileOutdated(change) {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await change();
+        } catch (error) {
+            if (attempt === ATTEMPTS || !isError(error, Gio.IOErrorEnum.WRONG_ETAG))
+                throw error;
+        }
+    }
+}
 
 export class Vault {
     #root;
@@ -91,35 +109,29 @@ export class Vault {
      * asked again with the new text, so nothing that Syncthing delivers is overwritten.
      */
     change(path, edit) {
-        const result = lastChange.then(() => this.#change(path, edit));
-        lastChange = result.catch(() => {});
-        return result;
-    }
-
-    async #change(path, edit) {
-        for (let attempt = 1; ; attempt++) {
+        return inTurn(() => whileOutdated(async () => {
             const note = await this.load(path);
             const text = edit(note.text);
-            if (text === null || text === note.text)
-                return text;
-            try {
-                await this.#write(path, encode(text, note), note.etag);
-                return text;
-            } catch (error) {
-                if (attempt === ATTEMPTS || !isError(error, Gio.IOErrorEnum.WRONG_ETAG))
-                    throw error;
-            }
-        }
+            if (text !== null && text !== note.text)
+                await this.write(path, encode(text, note), note.etag);
+            return text;
+        }));
     }
 
     /** Swaps in a finished file, so that neither a crash nor Syncthing ever sees half a note. */
-    #write(path, bytes, etag) {
+    write(path, bytes, etag) {
         return this.file(path).replace_contents_bytes_async(new GLib.Bytes(bytes), etag, false,
             Gio.FileCreateFlags.NONE, null);
     }
 
     /** The paths of all notes, in alphabetical order. */
     async list(cancellable = null) {
+        const notes = await this.entries(cancellable);
+        return notes.map(({path}) => path).sort((a, b) => a.localeCompare(b));
+    }
+
+    /** All notes as `{path, modified}`, in no particular order. */
+    async entries(cancellable = null) {
         const notes = [];
         const folders = [''];
         while (folders.length) {
@@ -141,18 +153,18 @@ export class Vault {
                 const path = Names.join(folder, name);
                 if (info.get_file_type() !== Gio.FileType.DIRECTORY) {
                     if (Names.isNote(name))
-                        notes.push(path);
+                        notes.push({path, modified: info.get_attribute_uint64('time::modified')});
                 } else if (!info.get_is_symlink()) {
                     folders.push(path);
                 }
             }
         }
-        return notes.sort((a, b) => a.localeCompare(b));
+        return notes;
     }
 
     async #children(folder, cancellable) {
         const entries = await this.file(folder).enumerate_children_async(
-            'standard::name,standard::type,standard::is-symlink',
+            'standard::name,standard::type,standard::is-symlink,time::modified',
             Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, cancellable);
         const all = [];
         while (true) {

@@ -1,0 +1,380 @@
+import Adw from 'gi://Adw?version=1';
+import Gdk from 'gi://Gdk?version=4.0';
+import GLib from 'gi://GLib';
+import Gtk from 'gi://Gtk?version=4.0';
+
+import * as Editing from './core/editing.js';
+import {merge} from './core/merge.js';
+import {findBox, Highlighter} from './highlighter.js';
+import {fromPoints, toPoints} from './offsets.js';
+
+const SAVE_DELAY_MS = 800;
+const RETRY_DELAY_MS = 5000;
+
+/**
+ * The text of one note, kept in step with its file. [events] are functions:
+ * - `gone(isGone)`: the note was deleted or renamed elsewhere, or came back. While it is gone, the
+ *   text can be read but not changed, because there is no file to save it to.
+ * - `conflict(path)`: another device changed the same lines, and its version is now at [path].
+ * - `problem(error)`: saving failed. It is tried again by itself.
+ */
+export class Editor {
+    #notes = null;
+    #events;
+    #view;
+    #buffer;
+    #highlighter;
+
+    #path = '';
+    #text = '';
+    /** The text that the file and the editor last agreed on. */
+    #base = '';
+    #gone = false;
+    #failing = false;
+
+    #loading = false;
+    #saveTimer = 0;
+    #restyleTimer = 0;
+    #stopWatching = null;
+    /** Saving, renaming and the like happen one after the other. */
+    #queue = Promise.resolve();
+
+    constructor(events) {
+        this.#events = events;
+        this.#view = new Gtk.TextView({
+            wrap_mode: Gtk.WrapMode.WORD_CHAR,
+            top_margin: 12, bottom_margin: 48, left_margin: 18, right_margin: 18,
+            pixels_below_lines: 4,
+            css_classes: ['poa-editor'],
+        });
+        this.#buffer = this.#view.buffer;
+        this.#highlighter = new Highlighter(this.#buffer);
+        this.widget = new Gtk.ScrolledWindow({
+            child: new Adw.ClampScrollable({child: this.#view, maximum_size: 760}),
+            hscrollbar_policy: Gtk.PolicyType.NEVER,
+            vexpand: true,
+        });
+
+        this.#buffer.connect_after('insert-text', (_buffer, iter, text) => {
+            const end = iter.get_offset();
+            this.#changed(end - toPoints(text), end);
+        });
+        this.#buffer.connect_after('delete-range', (_buffer, start) => this.#changed(start.get_offset(), start.get_offset()));
+        this.#listenToKeys();
+        this.#listenToClicks();
+        this.#followTheme();
+    }
+
+    get path() {
+        return this.#path;
+    }
+
+    /** Shows another note, after saving the current one. */
+    async open(notes, path) {
+        await this.save();
+        await this.#inQueue(async () => {
+            const {text} = await notes.load(path);
+            this.#close();
+            this.#notes = notes;
+            this.#attach(path);
+            this.#base = text;
+            this.#loading = true;
+            this.#buffer.begin_irreversible_action();
+            this.#buffer.set_text(text, -1);
+            this.#buffer.end_irreversible_action();
+            this.#loading = false;
+            this.#text = text;
+            this.#highlighter.highlight(text);
+            this.#buffer.place_cursor(this.#buffer.get_start_iter());
+            this.widget.vadjustment.value = 0;
+        });
+    }
+
+    focusEnd() {
+        this.#buffer.place_cursor(this.#buffer.get_end_iter());
+        this.#view.grab_focus();
+    }
+
+    focus() {
+        this.#view.grab_focus();
+    }
+
+    /** Saves what isn't yet. Throws if that isn't possible. */
+    async save() {
+        while (this.#notes && this.#text !== this.#base)
+            await this.#sync();
+    }
+
+    /** Null if another note already has that name. */
+    async rename(title) {
+        await this.save();
+        return this.#inQueue(async () => {
+            const path = await this.#notes.rename(this.#path, title);
+            if (path)
+                this.#attach(path);
+            return path;
+        });
+    }
+
+    /** Deletes the note and returns where it is in the trash. */
+    async trash() {
+        await this.save();
+        return this.#inQueue(async () => {
+            const trashed = await this.#notes.trash(this.#path);
+            this.#close();
+            return trashed;
+        });
+    }
+
+    /** Writes a note again that was deleted elsewhere. */
+    async keep() {
+        await this.#inQueue(async () => {
+            const slash = this.#path.lastIndexOf('/');
+            const text = this.#text;
+            const path = await this.#notes.create(this.#path.slice(0, Math.max(0, slash)),
+                this.#path.slice(slash + 1).replace(/\.md$/i, ''), text);
+            this.#base = text;
+            this.#attach(path);
+            this.#setGone(false);
+        });
+    }
+
+    /** Forgets the note, without saving. */
+    close() {
+        return this.#inQueue(() => this.#close());
+    }
+
+    destroy() {
+        this.#close();
+        this.#stopFollowing();
+    }
+
+    #close() {
+        this.#stopWatching?.();
+        this.#stopWatching = null;
+        this.#cancelTimers();
+        this.#notes = null;
+        this.#path = '';
+        this.#text = this.#base = '';
+        this.#setGone(false);
+        this.#failing = false;
+    }
+
+    #setGone(gone) {
+        if (gone === this.#gone)
+            return;
+        this.#gone = gone;
+        this.#view.editable = !gone;
+        this.#events.gone(gone);
+    }
+
+    #attach(path) {
+        this.#stopWatching?.();
+        this.#path = path;
+        this.#stopWatching = this.#notes.watch(path, () => this.#syncQuietly());
+    }
+
+    #inQueue(task) {
+        const result = this.#queue.then(task);
+        this.#queue = result.catch(() => {});
+        return result;
+    }
+
+    // --- Keeping the file and the editor in step
+
+    /** Saves local changes and picks up those from other devices. */
+    #sync() {
+        return this.#inQueue(async () => {
+            if (!this.#notes)
+                return;
+            const sent = this.#text;
+            const saved = await this.#notes.sync(this.#path, this.#base, sent);
+            this.#failing = false;
+            if (saved.gone) {
+                // Whatever was typed in the meantime brings the note back with the next save.
+                if (this.#text === sent)
+                    this.#setGone(true);
+                return;
+            }
+            this.#setGone(false);
+            // Typing may have continued while saving; fold what the file gained into that.
+            const merged = merge(sent, this.#text, saved.text);
+            // If that fails, the base stays as it is. The next save then sees both versions and keeps a copy.
+            if (merged !== null) {
+                this.#base = saved.text;
+                const edit = Editing.diff(this.#text, merged, this.#selection()[1]);
+                if (edit)
+                    this.#apply(edit);
+            }
+            if (saved.conflictCopy)
+                this.#events.conflict(saved.conflictCopy);
+        });
+    }
+
+    async #syncQuietly() {
+        try {
+            await this.#sync();
+        } catch (error) {
+            if (!this.#failing)
+                this.#events.problem(error);
+            this.#failing = true;
+            this.#saveIn(RETRY_DELAY_MS);
+        }
+    }
+
+    #saveIn(ms) {
+        if (this.#saveTimer)
+            GLib.source_remove(this.#saveTimer);
+        this.#saveTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+            this.#saveTimer = 0;
+            this.#syncQuietly();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    #cancelTimers() {
+        for (const timer of [this.#saveTimer, this.#restyleTimer]) {
+            if (timer)
+                GLib.source_remove(timer);
+        }
+        this.#saveTimer = this.#restyleTimer = 0;
+    }
+
+    // --- Editing
+
+    /** [from] and [to] are where the new text is, as GTK counts. */
+    #changed(from, to) {
+        if (this.#loading)
+            return;
+        const [start, end] = this.#buffer.get_bounds();
+        const text = this.#text = this.#buffer.get_text(start, end, true);
+        this.#highlighter.highlight(text, fromPoints(text, from), fromPoints(text, to));
+        this.#saveIn(SAVE_DELAY_MS);
+        // Opening or closing a code block restyles lines that weren't touched.
+        if (this.#restyleTimer)
+            GLib.source_remove(this.#restyleTimer);
+        this.#restyleTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SAVE_DELAY_MS, () => {
+            this.#restyleTimer = 0;
+            this.#highlighter.highlight(this.#text);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    #selection() {
+        const [, start, end] = this.#buffer.get_selection_bounds();
+        const cursor = () => this.#buffer.get_iter_at_mark(this.#buffer.get_insert());
+        return this.#buffer.has_selection
+            ? [start, end].map(it => fromPoints(this.#text, it.get_offset()))
+            : Array(2).fill(fromPoints(this.#text, cursor().get_offset()));
+    }
+
+    /** One step to undo, whatever it consists of. */
+    #apply(edit) {
+        if (!edit || !this.#view.editable)
+            return;
+        const at = index => this.#buffer.get_iter_at_offset(toPoints(this.#text, index));
+        this.#buffer.begin_user_action();
+        if (edit.end > edit.start)
+            this.#buffer.delete(at(edit.start), at(edit.end));
+        if (edit.replacement)
+            this.#buffer.insert(at(edit.start), edit.replacement, -1);
+        this.#buffer.select_range(at(edit.selectionEnd), at(edit.selectionStart));
+        this.#buffer.end_user_action();
+    }
+
+    toggleWrap(mark) {
+        this.#apply(Editing.toggleWrap(this.#text, ...this.#selection(), mark));
+        this.#showCursor();
+    }
+
+    toggleTasks() {
+        this.#apply(Editing.toggleTasks(this.#text, ...this.#selection()));
+        this.#showCursor();
+    }
+
+    #showCursor() {
+        this.#view.scroll_mark_onscreen(this.#buffer.get_insert());
+    }
+
+    #breakLine() {
+        if (!this.#view.editable)
+            return;
+        const [start, end] = this.#selection();
+        this.#buffer.begin_user_action();
+        this.#apply({start, end, replacement: '\n', selectionStart: start + 1, selectionEnd: start + 1});
+        this.#apply(Editing.continueList(this.#text, start + 1));
+        this.#buffer.end_user_action();
+        this.#showCursor();
+    }
+
+    #listenToKeys() {
+        const keys = new Gtk.EventControllerKey({propagation_phase: Gtk.PropagationPhase.CAPTURE});
+        keys.connect('key-pressed', (_keys, key, _code, state) => {
+            const modifiers = state & Gtk.accelerator_get_default_mod_mask();
+            if (![Gdk.KEY_Return, Gdk.KEY_KP_Enter].includes(key) || modifiers)
+                return Gdk.EVENT_PROPAGATE;
+            // Enter may belong to an input method, for example to confirm a word in Japanese.
+            if (!this.#view.im_context_filter_keypress(keys.get_current_event()))
+                this.#breakLine();
+            return Gdk.EVENT_STOP;
+        });
+        this.#view.add_controller(keys);
+    }
+
+    // --- Boxes to click
+
+    /** The box at a place in the view, as `{at, checked}` with the index of its mark, or null. */
+    #boxAt(x, y) {
+        const [isText, iter] = this.#view.get_iter_at_location(
+            ...this.#view.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, x, y));
+        if (!isText)
+            return null;
+        const index = fromPoints(this.#text, iter.get_offset());
+        const start = index === 0 ? 0 : this.#text.lastIndexOf('\n', index - 1) + 1;
+        const nextBreak = this.#text.indexOf('\n', index);
+        const box = findBox(this.#text.slice(start, nextBreak < 0 ? undefined : nextBreak));
+        if (!box || index < start + box.start || index >= start + box.end)
+            return null;
+        return {at: start + box.start + 1, length: box.end - box.start - 2, checked: box.checked};
+    }
+
+    #listenToClicks() {
+        const click = new Gtk.GestureClick();
+        click.connect('released', (_click, presses, x, y) => {
+            const box = presses === 1 && !this.#buffer.has_selection ? this.#boxAt(x, y) : null;
+            if (!box)
+                return;
+            const [cursor] = this.#selection();
+            this.#apply({start: box.at, end: box.at + box.length, replacement: box.checked ? ' ' : 'x',
+                selectionStart: cursor, selectionEnd: cursor});
+        });
+        this.#view.add_controller(click);
+
+        const motion = new Gtk.EventControllerMotion();
+        motion.connect('motion', (_motion, x, y) =>
+            this.#view.set_cursor_from_name(this.#boxAt(x, y) ? 'pointer' : 'text'));
+        this.#view.add_controller(motion);
+    }
+
+    // --- Looks
+
+    #stopFollowing = () => {};
+
+    #followTheme() {
+        const style = Adw.StyleManager.get_default();
+        const update = () => {
+            const [, accent] = this.#view.get_style_context().lookup_color('accent_color');
+            this.#highlighter.setColors(this.#view.get_color(), accent);
+        };
+        // The new colors only arrive after the signal.
+        const later = () => GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            update();
+            return GLib.SOURCE_REMOVE;
+        });
+        // Accent colors came with GNOME 47.
+        const handlers = ['dark', ...'accent_color' in style ? ['accent-color'] : []]
+            .map(property => style.connect(`notify::${property}`, later));
+        this.#view.connect('realize', update);
+        this.#stopFollowing = () => handlers.forEach(id => style.disconnect(id));
+    }
+}
