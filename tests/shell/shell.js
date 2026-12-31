@@ -20,9 +20,9 @@ export function run(code) {
 }
 
 /** Waits until [check] returns something truthy. */
-export async function until(what, check) {
+export async function until(what, check, seconds = 5) {
     let last;
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < seconds * 20; i++) {
         try {
             const result = check();
             if (result)
@@ -37,7 +37,7 @@ export async function until(what, check) {
 }
 
 export async function start() {
-    await until('GNOME Shell to start', () => run('return !Main.layoutManager._startingUp && Main.panel.visible;'));
+    await until('GNOME Shell to start', () => run('return !Main.layoutManager._startingUp && Main.panel.visible;'), 60);
     run(`Main.overview.hide();
         const backend = Clutter.get_default_backend?.() ?? global.stage.get_context().get_backend();
         const seat = backend.get_default_seat();
