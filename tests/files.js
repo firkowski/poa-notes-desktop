@@ -2,7 +2,7 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-import {addTask, toggleTaskLine} from '../core/editing.js';
+import {addTask, removeTask, toggleTaskLine} from '../core/editing.js';
 import {Vault} from '../core/vault.js';
 import {equal, runAll, sleep, temporaryFolder} from './check.js';
 
@@ -48,6 +48,19 @@ const tests = {
         await vault.change('windows.md', text => addTask(text, 'c'));
         equal(read('windows.md').replace('\uFEFF', ''), '- [ ] a\r\n- [ ] b\r\n- [ ] c\r\n');
         equal([...GLib.file_get_contents(at('windows.md'))[1].slice(0, 3)], [0xEF, 0xBB, 0xBF]);
+    },
+
+    async 'a note can become empty'() {
+        write('empty.md', '- [ ] a');
+        const emptied = vault.change('empty.md', text => removeTask(text, 0, '- [ ] a')).then(() => 'saved');
+        equal(await Promise.race([emptied, sleep(2000).then(() => 'stuck')]), 'saved');
+        equal(read('empty.md'), '');
+        await vault.change('empty.md', text => addTask(text, 'b'));
+        equal(read('empty.md'), '- [ ] b\n');
+        const {etag} = await vault.load('empty.md');
+        write('empty.md', 'from elsewhere');
+        equal(await vault.write('empty.md', new Uint8Array(), etag).then(() => 'overwritten', () => 'refused'), 'refused');
+        equal(read('empty.md'), 'from elsewhere');
     },
 
     async 'permissions and links stay'() {

@@ -97,6 +97,20 @@ const steps = {
         equal(inList('return list.menu.isOpen;'), true, 'the open menu');
     },
 
+    async 'the only task can be deleted'() {
+        const before = read();
+        write('- [ ] Only');
+        await until('the row', () => tasks().join() === 'Only');
+        await sleep(300);
+        await click(...position("styled('poa-delete')[0]"));
+        await until('the message', () => message() === 'Nothing written yet');
+        equal(read(), '', 'the note');
+        await click(...position("styled('poa-undo')[0]"));
+        await until('the task', () => read() === '- [ ] Only');
+        write(before);
+        await until('the rows', () => tasks().length > 3);
+    },
+
     async 'changes from another device appear by themselves'() {
         // Syncthing writes a hidden file first and then moves it into place.
         const temporary = GLib.build_filenamev([folder, 'Lists', '.syncthing.Shopping.md.tmp']);

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- Fixed: after a note was emptied completely, the app could neither switch notes nor close, and the top bar
+  list stopped saving.
+- Fixed: Ctrl+A selected nothing in a note that begins with a checkbox or bullet.
+- The window can always be closed, even if saving gets stuck.
+
 ## 0.3
 
 - The app draws checkboxes and bullets instead of `- [ ]` and `- `. The files stay plain Markdown.

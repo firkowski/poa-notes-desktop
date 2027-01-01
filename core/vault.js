@@ -14,6 +14,8 @@ import {decode, encode} from './noteText.js';
 Gio._promisify(Gio.File.prototype, 'query_info_async');
 Gio._promisify(Gio.File.prototype, 'load_contents_async');
 Gio._promisify(Gio.File.prototype, 'replace_contents_bytes_async', 'replace_contents_finish');
+Gio._promisify(Gio.File.prototype, 'replace_async');
+Gio._promisify(Gio.OutputStream.prototype, 'close_async');
 Gio._promisify(Gio.File.prototype, 'enumerate_children_async');
 Gio._promisify(Gio.FileEnumerator.prototype, 'next_files_async');
 
@@ -119,9 +121,15 @@ export class Vault {
     }
 
     /** Swaps in a finished file, so that neither a crash nor Syncthing ever sees half a note. */
-    write(path, bytes, etag) {
-        return this.file(path).replace_contents_bytes_async(new GLib.Bytes(bytes), etag, false,
-            Gio.FileCreateFlags.NONE, null);
+    async write(path, bytes, etag) {
+        const file = this.file(path);
+        if (bytes.length) {
+            await file.replace_contents_bytes_async(new GLib.Bytes(bytes), etag, false, Gio.FileCreateFlags.NONE, null);
+            return;
+        }
+        // GIO never answers when it is asked to write nothing, and everything after it would wait forever.
+        const stream = await file.replace_async(etag, false, Gio.FileCreateFlags.NONE, GLib.PRIORITY_DEFAULT, null);
+        await stream.close_async(GLib.PRIORITY_DEFAULT, null);
     }
 
     /** The paths of all notes, in alphabetical order. */

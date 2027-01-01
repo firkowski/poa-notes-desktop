@@ -15,6 +15,21 @@ Gio._promisify(Adw.AlertDialog.prototype, 'choose', 'choose_finish');
 /** More rows than this would take a moment to build, and search finds the others. */
 const MAX_ROWS = 500;
 
+/** After that, one can close the window without waiting for the last changes to be saved. */
+const CLOSE_TIMEOUT_MS = 5000;
+
+/** Fails if [promise] takes longer than [ms]. */
+function inTime(promise, ms) {
+    return new Promise((resolve, reject) => {
+        let timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+            timer = 0;
+            reject(new Error('it takes too long'));
+            return GLib.SOURCE_REMOVE;
+        });
+        promise.then(resolve, reject).finally(() => timer && GLib.source_remove(timer));
+    });
+}
+
 export const Window = GObject.registerClass(
 class PoaWindow extends Adw.ApplicationWindow {
     #settings;
@@ -398,7 +413,7 @@ class PoaWindow extends Adw.ApplicationWindow {
     #onClose() {
         if (this.#closing)
             return false;
-        this.#editor.save().catch(async error => {
+        inTime(this.#editor.save(), CLOSE_TIMEOUT_MS).catch(async error => {
             const dialog = new Adw.AlertDialog({heading: 'Close Without Saving?', body: `Your last changes couldn’t be saved: ${error.message}`});
             dialog.add_response('cancel', 'Cancel');
             dialog.add_response('close', 'Close Anyway');

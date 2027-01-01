@@ -159,6 +159,36 @@ runAll({
         await holds(path, '- one\n- - [ ] two');
     },
 
+    async 'an emptied note is saved, and others can still be opened'() {
+        write('Lists/Shopping.md', '- [ ] a');
+        await sleep(400);
+        await ctrl('a');
+        await key('Clutter.KEY_BackSpace');
+        await holds('Lists/Shopping.md', '');
+        await type('- b');
+        await holds('Lists/Shopping.md', '- b');
+        await ctrl('a');
+        await key('Clutter.KEY_BackSpace');
+        await ctrl('f');
+        await type('bamboo');
+        await sleep(600);
+        await type('\n');
+        await until('the other note', () => title() === 'Ideas');
+        equal(read('Lists/Shopping.md'), '');
+        await ctrl('f');
+        await ctrl('a');
+        await type('shopping');
+        await sleep(600);
+        await type('\n');
+        await until('the first note', () => title() === 'Shopping');
+        await ctrl('f');
+        await key('Clutter.KEY_Escape');
+        await sleep(300);
+        // Back to the text, which is where the next step types.
+        const [x, y, width] = frame();
+        await click(x + width * 0.7, y + 200);
+    },
+
     async 'a click ticks'() {
         write('Lists/Shopping.md', '- [ ] a\n- [ ] 🥚 b\n- [ ] c\n');
         await sleep(400);

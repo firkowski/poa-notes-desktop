@@ -54,6 +54,9 @@ export async function start() {
         before = now;
         return same >= 10;
     });
+
+    // Since GNOME 49, windows don't get the very first click of a virtual pointer. This one is for the desktop.
+    await click(5, run('return global.stage.height;') - 5);
 }
 
 export async function move(x, y) {

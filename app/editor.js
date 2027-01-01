@@ -263,10 +263,14 @@ export class Editor {
     }
 
     #selection() {
+        // Both are where the cursor is if nothing is selected.
         const [, start, end] = this.#buffer.get_selection_bounds();
-        return this.#buffer.has_selection
-            ? [start, end].map(it => fromPoints(this.#text, it.get_offset()))
-            : Array(2).fill(fromPoints(this.#text, this.#cursor().get_offset()));
+        return [start, end].map(it => fromPoints(this.#text, it.get_offset()));
+    }
+
+    /** Unlike the buffer's own `has_selection`, this is up to date while a selection is being made. */
+    #hasSelection() {
+        return this.#buffer.get_selection_bounds()[0];
     }
 
     /** One step to undo, whatever it consists of. */
@@ -342,14 +346,14 @@ export class Editor {
 
     /** The marker that ends right where the cursor is, or null. */
     #markerBeforeCursor() {
-        const marker = this.#buffer.has_selection ? null : this.#view.markerAt(this.#cursor());
+        const marker = this.#hasSelection() ? null : this.#view.markerAt(this.#cursor());
         return marker?.endIter.equal(this.#cursor()) ? marker : null;
     }
 
     /** What is drawn as one thing also behaves like one: the cursor is never inside or before it. */
     #keepOutOfMarkers() {
         this.#buffer.connect('mark-set', (_buffer, iter, mark) => {
-            if (this.#loading || mark !== this.#buffer.get_insert() || this.#buffer.has_selection)
+            if (this.#loading || mark !== this.#buffer.get_insert() || this.#hasSelection())
                 return;
             const marker = this.#view.markerAt(iter);
             if (marker && iter.compare(marker.endIter) < 0)
