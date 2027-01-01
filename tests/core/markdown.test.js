@@ -130,3 +130,12 @@ test('web links say where they are in the source', () => {
     assert.deepEqual(find('[mail](mailto:a@b.org)'), [['[mail](mailto:a@b.org)', 'mailto:a@b.org']]);
     assert.deepEqual(find('`https://a.org` [[https://a.org]] [a](file:///etc/passwd) [b](Note.md) c: d'), []);
 });
+
+test('nesting follows the items above, however they are indented', () => {
+    const levels = text => parse(text).map(it => it.level);
+    for (const unit of ['  ', '   ', '    ', '\t']) {
+        const text = `- a\n${unit}- b\n${unit}${unit}- [ ] c\n${unit}${unit}${unit}- d\n${unit}1. e\n- f`;
+        assert.deepEqual(levels(text), [0, 1, 2, 3, 1, 0]);
+    }
+    assert.deepEqual(levels('- a\n   - b\n  - c\n- d'), [0, 1, 1, 0]);
+});

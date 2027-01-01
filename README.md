@@ -49,6 +49,7 @@ To update, do the same with the newer version. To remove Poa, run `./install.sh 
 | Ctrl+N | New note |
 | Ctrl+F | Search |
 | Ctrl+Enter, or a click on the box | Tick, or turn a line into a task |
+| Tab, Shift+Tab | Make a list item a subtask of the one above, and back |
 | Ctrl+B, Ctrl+I | Bold, italic |
 | Ctrl+Z, Ctrl+Shift+Z | Undo, redo |
 | F2 | Rename |

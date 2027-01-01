@@ -45,6 +45,61 @@ test('tasks toggle', () => {
     assert.equal(toggled(''), '- [ ] ');
 });
 
+/** `|` marks the cursor, or both ends of the selection. Null if nothing can move. */
+function move(marked, how) {
+    const text = marked.replaceAll('|', '');
+    const start = marked.indexOf('|');
+    const last = marked.lastIndexOf('|');
+    const edit = how(text, start, last > start ? last - 1 : last);
+    if (!edit)
+        return null;
+    const result = Editing.apply(text, edit);
+    const selected = last > start ? `|${result.slice(edit.selectionStart, edit.selectionEnd)}|` : '|';
+    return result.slice(0, edit.selectionStart) + selected + result.slice(edit.selectionEnd);
+}
+const right = marked => move(marked, Editing.indent);
+const left = marked => move(marked, Editing.outdent);
+
+test('items become subitems and back', () => {
+    assert.equal(right('- [ ] a\n- [ ] b|\n- c'), '- [ ] a\n\t- [ ] b|\n- c');
+    assert.equal(left('- [ ] a\n\t- [ ] b|\n- c'), '- [ ] a\n- [ ] b|\n- c');
+    assert.equal(right('- a\n- |'), '- a\n\t- |');
+    assert.equal(right('- a\n\t- b\n\t- |c'), '- a\n\t- b\n\t\t- |c');
+    assert.equal(left('- a\n\t- b\n\t\t- c|'), '- a\n\t- b\n\t- c|');
+    assert.equal(left('  - a|'), '- a|');
+    assert.equal(right('- a\n\n- b|'), '- a\n\n\t- b|');
+});
+
+test('subitems move along', () => {
+    assert.equal(right('- a\n- b|\n\t- c\n  note\n- d'), '- a\n\t- b|\n\t\t- c\n\t  note\n- d');
+    assert.equal(left('- a\n\t- b|\n\t\t- c\n- d'), '- a\n- b|\n\t- c\n- d');
+    assert.equal(left('- a\n  - b|\n\t- c'), '- a\n- b|\n  - c');
+});
+
+test('items move only as far as makes sense', () => {
+    for (const text of ['- a|\n- b', '- a\n\t- b|', '- a\n\n## Later\n- b|'])
+        assert.equal(right(text), null);
+    assert.equal(left('- a\n- b|'), null);
+    for (const text of ['a|', 'a\n---|', '---\n- a\n- b|\n---', '```\n- a\n- b|\n```']) {
+        assert.equal(right(text), null);
+        assert.equal(Editing.isInList(text.replace('|', ''), text.indexOf('|'), text.indexOf('|')), false);
+    }
+});
+
+test('subitems are indented like the others in the note', () => {
+    assert.equal(right('- a\n  - b\n- c\n- d|'), '- a\n  - b\n- c\n  - d|');
+    assert.equal(right('- a\n    - b\n- c|'), '- a\n    - b\n    - c|');
+    assert.equal(right('- a\n  - b\n\n1. c\n2. d|'), '- a\n  - b\n\n1. c\n   2. d|');
+});
+
+test('several items move at once', () => {
+    assert.equal(right('- a\n- |b\n- c|\n- d'), '- a\n\t- |b\n\t- c|\n- d');
+    assert.equal(left('- a\n\t- |b\n\t- c\n|- d'), '- a\n- |b\n- c\n|- d');
+    // The first has nothing to belong to, so the others go below it, and no further.
+    assert.equal(right('|- a\n- b\n- c|'), '|- a\n\t- b\n\t- c|');
+    assert.equal(right('|- a\n\t- b\n\t- c|'), null);
+});
+
 test('cursor stays put when lines get a prefix', () => {
     const edit = Editing.toggleTasks('x\nabc\ny', 3, 3);
     assert.equal(Editing.apply('x\nabc\ny', edit), 'x\n- [ ] abc\ny');

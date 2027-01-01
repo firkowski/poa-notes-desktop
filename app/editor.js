@@ -298,6 +298,15 @@ export class Editor {
         this.#showCursor();
     }
 
+    /** Makes list items subitems, or the other way round. Elsewhere this returns false. */
+    #moveItems(change) {
+        if (!Editing.isInList(this.#text, ...this.#selection()))
+            return false;
+        this.#apply(change(this.#text, ...this.#selection()));
+        this.#showCursor();
+        return true;
+    }
+
     #showCursor() {
         this.#view.scroll_mark_onscreen(this.#buffer.get_insert());
     }
@@ -329,11 +338,18 @@ export class Editor {
         const keys = new Gtk.EventControllerKey({propagation_phase: Gtk.PropagationPhase.CAPTURE});
         keys.connect('key-pressed', (_keys, key, _code, state) => {
             const modifiers = state & Gtk.accelerator_get_default_mod_mask();
-            if (![Gdk.KEY_Return, Gdk.KEY_KP_Enter].includes(key) || modifiers)
+            const isEnter = [Gdk.KEY_Return, Gdk.KEY_KP_Enter].includes(key) && !modifiers;
+            // Together with Shift, Tab usually has a name of its own.
+            const isTab = [Gdk.KEY_Tab, Gdk.KEY_KP_Tab, Gdk.KEY_ISO_Left_Tab].includes(key) &&
+                !(modifiers & ~Gdk.ModifierType.SHIFT_MASK);
+            if (!isEnter && !isTab)
                 return Gdk.EVENT_PROPAGATE;
-            // Enter may belong to an input method, for example to confirm a word in Japanese.
-            if (!this.#view.im_context_filter_keypress(keys.get_current_event()))
-                this.#breakLine();
+            // They may belong to an input method, for example to confirm a word in Japanese.
+            if (this.#view.im_context_filter_keypress(keys.get_current_event()))
+                return Gdk.EVENT_STOP;
+            if (isTab)
+                return this.#moveItems(modifiers ? Editing.outdent : Editing.indent);
+            this.#breakLine();
             return Gdk.EVENT_STOP;
         });
         this.#view.add_controller(keys);
