@@ -3,7 +3,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
 import {equal, runAll, sleep} from '../check.js';
-import {click, key, run, screenshot, start, type, until, UUID} from './shell.js';
+import {click, key, move, run, screenshot, start, type, until, UUID} from './shell.js';
 
 const ID = 'io.github.firkowski.PoaNotes';
 const home = GLib.get_home_dir();
@@ -196,6 +196,41 @@ runAll({
         await clickAlong(y + 68, x + width * 0.3 + 42, x + width * 0.3 + 90, () => read('Lists/Shopping.md').includes('[x]'));
         await screenshot('a4-ticked');
         equal(read('Lists/Shopping.md'), '- [x] a\n- [ ] 🥚 b\n- [ ] c\n');
+    },
+
+    async 'a click on a web link opens the browser'() {
+        const opened = `${home}/opened`;
+        const urls = () => GLib.file_test(opened, GLib.FileTest.EXISTS) ? new TextDecoder().decode(GLib.file_get_contents(opened)[1]).trim().split('\n') : [];
+        GLib.file_set_contents(`${data}/applications/browser.desktop`,
+            `[Desktop Entry]\nType=Application\nName=Browser\nExec=sh -c 'echo "$1" >> ${opened}' sh %u\nMimeType=x-scheme-handler/https;\n`);
+        GLib.file_set_contents(`${data}/applications/mimeinfo.cache`, '[MIME Cache]\nx-scheme-handler/https=browser.desktop;\n');
+        const path = 'Lists/Shopping.md';
+        const note = '- [ ] 🥚 https://example.org/a?b=1&c=(d).\n[a long enough name](https://example.org/b)\n`https://example.org/code`\n[[Brands and more brands]]\nhttps://example.org/last';
+        write(path, note);
+        await sleep(600);
+        await screenshot('a4b-links');
+        const [x, y, width] = frame();
+        const [left, top, line] = [x + width * 0.3 + 42, y + 68, 22];
+        await click(left + 120, top);
+        await until('the first link', () => urls().length === 1);
+        await click(left + 60, top + line);
+        await until('the second link', () => urls().length === 2);
+        await click(left + 60, top + 2 * line);
+        await click(left + 60, top + 3 * line);
+        await click(left + 400, top + 4 * line);
+        await sleep(700);
+        equal(urls(), ['https://example.org/a?b=1&c=(d)', 'https://example.org/b']);
+
+        // Dragging selects, as anywhere else in the text.
+        await move(left + 20, top + line);
+        run('global._pointer.notify_button(Clutter.CURRENT_TIME, Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);');
+        await move(left + 50, top + line);
+        await move(left + 90, top + line);
+        run('global._pointer.notify_button(Clutter.CURRENT_TIME, Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);');
+        await sleep(500);
+        equal(urls().length, 2);
+        await type('X');
+        await until('the selection to be replaced', () => /^\[.*X.*\]\(https/m.test(read(path)) && read(path).length < note.length);
     },
 
     async 'typing and a change from another device both stay'() {

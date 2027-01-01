@@ -1,7 +1,7 @@
 import Gtk from 'gi://Gtk?version=4.0';
 import Pango from 'gi://Pango';
 
-import {isRule} from './core/markdown.js';
+import {isRule, webLinks} from './core/markdown.js';
 import {toPoints} from './offsets.js';
 
 /** Beyond this, styling everything would make typing noticeably slow. */
@@ -21,7 +21,7 @@ const INLINE = [
     [/~~(?=\S)[^~]+?(?<=\S)~~/g, 'strike'],
     [/==(?=\S)[^=]+?(?<=\S)==/g, 'highlight'],
     [/`[^`]+`/g, 'code'],
-    [/!?\[\[[^[\]]+\]\]|\[[^[\]]*\]\([^()\s]+\)|https?:\/\/\S+/g, 'accent'],
+    [/!?\[\[[^[\]]+\]\]|\[[^[\]]*\]\([^()\s]+\)/g, 'accent'],
     [/(?<!\S)#(?=[\p{L}\p{N}_/-]*[^\d\s])[\p{L}\p{N}_/-]+/gu, 'accent'],
 ];
 
@@ -58,6 +58,7 @@ export class Highlighter {
         this.#tags = {
             faint: tag({}),
             accent: tag({}),
+            link: tag({underline: Pango.Underline.SINGLE}),
             code: tag({family: 'monospace'}),
             highlight: tag({}),
             bold: tag({weight: Pango.Weight.BOLD}),
@@ -83,6 +84,7 @@ export class Highlighter {
         };
         this.#tags.faint.foreground_rgba = faded(text, 0.6);
         this.#tags.accent.foreground_rgba = accent;
+        this.#tags.link.foreground_rgba = accent;
         this.#tags.code.background_rgba = faded(text, 0.08);
         this.#tags.highlight.background = 'rgba(245, 197, 66, 0.33)';
     }
@@ -90,6 +92,11 @@ export class Highlighter {
     /** Whether a marker is drawn at [iter]. Inside code, for example, none is. */
     hasMarker(iter) {
         return ['box', 'numberedBox', 'dot'].some(it => iter.has_tag(this.#tags[it]));
+    }
+
+    /** Whether what is at [iter] can be clicked to open it in the browser. */
+    hasLink(iter) {
+        return iter.has_tag(this.#tags.link);
     }
 
     /** Restyles the lines of [text] that [start] to [end] touches. */
@@ -145,5 +152,7 @@ export class Highlighter {
             for (const match of line.matchAll(pattern))
                 add(tag, match.index, match.index + match[0].length);
         }
+        for (const {start, end} of webLinks(line))
+            add('link', start, end);
     }
 }

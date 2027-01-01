@@ -4,8 +4,9 @@ import Gsk from 'gi://Gsk?version=4.0';
 import Gtk from 'gi://Gtk?version=4.0';
 import Pango from 'gi://Pango';
 
+import {webLinks} from './core/markdown.js';
 import {findMarker, Highlighter} from './highlighter.js';
-import {toPoints} from './offsets.js';
+import {fromPoints, toPoints} from './offsets.js';
 
 const point = (x, y) => new Graphene.Point({x, y});
 
@@ -35,17 +36,31 @@ class PoaNoteView extends Gtk.TextView {
      * the line has none.
      */
     markerAt(iter) {
-        const [, start] = this.buffer.get_iter_at_line(iter.get_line());
-        const end = start.copy();
-        if (!end.ends_line())
-            end.forward_to_line_end();
-        const line = this.buffer.get_text(start, end, true);
+        const {start, line} = this.#lineAt(iter);
         const marker = findMarker(line);
         if (!marker)
             return null;
         const at = index => this.buffer.get_iter_at_offset(start.get_offset() + toPoints(line, index));
         const startIter = at(marker.start);
         return this.highlighter.hasMarker(startIter) ? {...marker, startIter, endIter: at(marker.end)} : null;
+    }
+
+    #lineAt(iter) {
+        const [, start] = this.buffer.get_iter_at_line(iter.get_line());
+        const end = start.copy();
+        if (!end.ends_line())
+            end.forward_to_line_end();
+        return {start, line: this.buffer.get_text(start, end, true)};
+    }
+
+    /** The web address at a place in the view, or null. */
+    urlAt(x, y) {
+        const [isText, iter] = this.get_iter_at_location(...this.window_to_buffer_coords(Gtk.TextWindowType.WIDGET, x, y));
+        if (!isText || !this.highlighter.hasLink(iter))
+            return null;
+        const {line} = this.#lineAt(iter);
+        const at = fromPoints(line, iter.get_line_offset());
+        return webLinks(line).find(({start, end}) => start <= at && at < end)?.url ?? null;
     }
 
     /** The box at a place in the view, as in [markerAt]. The space to its left counts too. */

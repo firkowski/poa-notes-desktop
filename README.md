@@ -39,6 +39,7 @@ To update, do the same with the newer version. To remove Poa, run `./install.sh 
 - Deleting a task in the menu also deletes what is indented below it. **Undo** brings everything back.
 - Clicking the title in the top bar opens the whole note in the app.
 - Deleted notes go to the `.trash` folder inside your notes folder, where Obsidian puts them too.
+- In the app, click an underlined web link to open it in your browser.
 - Very long notes are cut off after 250 lines in the menu.
 
 ### Shortcuts in the app

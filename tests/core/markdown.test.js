@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {inline, isRule, parse} from '../../core/markdown.js';
+import {inline, isRule, parse, webLinks} from '../../core/markdown.js';
 
 const LETTERS = {bold: 'B', italic: 'I', strike: 'S', code: 'C', highlight: 'H', tag: 'T', link: 'L', wikilink: 'W'};
 
@@ -119,4 +119,14 @@ test('random and hostile input neither crashes nor hangs', () => {
         const ms = performance.now() - start;
         assert.ok(ms < 1000, `${JSON.stringify(input.slice(0, 12))} took ${ms} ms`);
     }
+});
+
+test('web links say where they are in the source', () => {
+    const find = line => webLinks(line).map(({start, end, url}) => [line.slice(start, end), url]);
+    assert.deepEqual(find('- [ ] 🥚 see https://a.org/x_(y)_z.'), [['https://a.org/x_(y)_z', 'https://a.org/x_(y)_z']]);
+    assert.deepEqual(find('**[a *b*](https://a.org "title")** <http://b.org>'),
+        [['[a *b*](https://a.org "title")', 'https://a.org'], ['<http://b.org>', 'http://b.org']]);
+    assert.deepEqual(find('[https://a.org](https://b.org)')[0], ['[https://a.org](https://b.org)', 'https://b.org']);
+    assert.deepEqual(find('[mail](mailto:a@b.org)'), [['[mail](mailto:a@b.org)', 'mailto:a@b.org']]);
+    assert.deepEqual(find('`https://a.org` [[https://a.org]] [a](file:///etc/passwd) [b](Note.md) c: d'), []);
 });

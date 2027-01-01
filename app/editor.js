@@ -17,6 +17,7 @@ const RETRY_DELAY_MS = 5000;
  * - `gone(isGone)`: the note was deleted or renamed elsewhere, or came back. While it is gone, the
  *   text can be read but not changed, because there is no file to save it to.
  * - `conflict(path)`: another device changed the same lines, and its version is now at [path].
+ * - `link(url)`: a web address was clicked.
  * - `problem(error)`: saving failed. It is tried again by itself.
  */
 export class Editor {
@@ -403,9 +404,34 @@ export class Editor {
         });
         this.#view.add_controller(click);
 
-        const motion = new Gtk.EventControllerMotion();
-        motion.connect('motion', (_motion, x, y) =>
-            this.#view.set_cursor_from_name(this.#view.boxAt(x, y) ? 'pointer' : 'text'));
+        // The text field still gets these clicks, so that text in a link can be selected. That rules out
+        // a gesture: the one of the text field would end it.
+        let pressed = null;
+        let pointer = [0, 0];
+        const buttons = new Gtk.EventControllerLegacy({propagation_phase: Gtk.PropagationPhase.CAPTURE});
+        buttons.connect('event', (_buttons, event) => {
+            const type = event.get_event_type();
+            if (type === Gdk.EventType.BUTTON_PRESS) {
+                const plain = event.get_button() === Gdk.BUTTON_PRIMARY && !(event.get_modifier_state() & Gdk.ModifierType.SHIFT_MASK);
+                const url = plain ? this.#view.urlAt(...pointer) : null;
+                pressed = url ? {url, at: pointer} : null;
+            } else if (type === Gdk.EventType.BUTTON_RELEASE && pressed) {
+                const {url, at} = pressed;
+                pressed = null;
+                if (!this.#view.drag_check_threshold(...[...at, ...pointer].map(Math.round)))
+                    this.#events.link(url);
+            }
+            return Gdk.EVENT_PROPAGATE;
+        });
+        this.#view.add_controller(buttons);
+
+        const motion = new Gtk.EventControllerMotion({propagation_phase: Gtk.PropagationPhase.CAPTURE});
+        const follow = (_motion, x, y) => {
+            pointer = [x, y];
+            this.#view.set_cursor_from_name(this.#view.boxAt(x, y) || this.#view.urlAt(x, y) ? 'pointer' : 'text');
+        };
+        motion.connect('enter', follow);
+        motion.connect('motion', follow);
         this.#view.add_controller(motion);
     }
 

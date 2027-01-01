@@ -181,10 +181,22 @@ function layoutTable(rows) {
  */
 export const inline = source => new InlineParser(source).run();
 
+/** Where the links to web and mail addresses are in the source of a line, as `{start, end, url}`. */
+export function webLinks(line) {
+    if (!line.includes(':'))
+        return [];
+    const parser = new InlineParser(line);
+    parser.run();
+    return parser.links.filter(({url}) => /^(?:https?:\/\/|mailto:)./i.test(url));
+}
+
 /** Nobody nests this deep on purpose, and every level takes up some of the stack. */
 const MAX_DEPTH = 32;
 
 class InlineParser {
+    /** Where links are in the source. One that contains another comes first. */
+    links = [];
+
     #s;
     #out = '';
     #spans = [];
@@ -340,6 +352,7 @@ class InlineParser {
         let url = s.slice(close + 2, end).trim().replace(/\s+["'].*["']$/, '');
         if (url.length > 1 && url.startsWith('<') && url.endsWith('>'))
             url = url.slice(1, -1);
+        this.links.push({start: i, end: end + 1, url});
         this.#styled('link', () => {
             if (close > i + 1)
                 this.#parse(i + 1, close);
@@ -439,6 +452,7 @@ class InlineParser {
         if (end < 0 || /\s/.test(this.#s.slice(i, end)))
             return i;
         const url = this.#s.slice(i + 1, end);
+        this.links.push({start: i, end: end + 1, url});
         this.#styled('link', () => (this.#out += url), url);
         return end + 1;
     }
@@ -456,6 +470,7 @@ class InlineParser {
         if (s[end - 1] === ')' && count('(') < count(')'))
             end--;
         const url = s.slice(i, end);
+        this.links.push({start: i, end, url});
         this.#styled('link', () => (this.#out += url), url);
         return end;
     }

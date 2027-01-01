@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4
+
+- Web links in the app open in the browser when clicked. They are underlined.
+
 ## 0.3.1
 
 - Fixed: after a note was emptied completely, the app could neither switch notes nor close, and the top bar

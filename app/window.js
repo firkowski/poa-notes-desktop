@@ -10,6 +10,7 @@ import {Editor} from './editor.js';
 import {Notes} from './notes.js';
 
 Gio._promisify(Gtk.FileDialog.prototype, 'select_folder', 'select_folder_finish');
+Gio._promisify(Gtk.UriLauncher.prototype, 'launch', 'launch_finish');
 Gio._promisify(Adw.AlertDialog.prototype, 'choose', 'choose_finish');
 
 /** More rows than this would take a moment to build, and search finds the others. */
@@ -59,6 +60,7 @@ class PoaWindow extends Adw.ApplicationWindow {
         this.#editor = new Editor({
             gone: isGone => (this.#banner.revealed = isGone),
             conflict: path => this.#toast(`The other device’s version is now in “${Names.title(path)}”`, 'Open', () => this.openNote(path)),
+            link: url => this.#openLink(url),
             problem: error => this.#toast(`Couldn’t save, trying again: ${error.message}`),
         });
         this.#build();
@@ -324,6 +326,15 @@ class PoaWindow extends Adw.ApplicationWindow {
         this.#split.show_content = !this.#notes;
         this.#updateNoteActions();
         this.#selectRow();
+    }
+
+    async #openLink(url) {
+        try {
+            await new Gtk.UriLauncher({uri: url}).launch(this, null);
+        } catch (error) {
+            if (!error.matches?.(Gtk.DialogError, Gtk.DialogError.DISMISSED))
+                this.#toast(`Couldn’t open the link: ${error.message}`);
+        }
     }
 
     async #newNote() {
