@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5
+
+- Make subtasks in the app: Tab moves a list item below the one above it, along with everything that belongs to it, and Shift+Tab takes it out again.
+- Deeper subtasks show at the right level in the top bar.
+
 ## 0.4
 
 - Web links in the app open in the browser when clicked. They are underlined.
