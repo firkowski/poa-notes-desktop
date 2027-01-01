@@ -2,7 +2,7 @@
  * Markdown-aware editing: pure functions over text and cursor. An edit replaces `start`..`end` with
  * `replacement`, then selects `selectionStart`..`selectionEnd`.
  */
-import {parse} from './markdown.js';
+import {frontmatterEnd, indentation, isRule, parse} from './markdown.js';
 
 const listItem = /^(\s*)(?:([-*+])|(\d+)([.)]))(\s+)(\[.\] ?)?(.*)$/u;
 const quote = /^(\s*>\s?)(.*)$/;
@@ -96,6 +96,112 @@ export function toggleTasks(text, start, end) {
     });
 }
 
+/** Whether the selection touches a list item, which [indent] and [outdent] are for. */
+export function isInList(text, start, end) {
+    const items = findItems(text.split('\n'));
+    const [first, last] = selectedLines(text, start, end);
+    return items.slice(first, last + 1).includes(true);
+}
+
+/** Makes the selected items subitems of the one above them. Null if none of them can be. */
+export const indent = (text, start, end) => moveItems(text, start, end, (lines, items, index) => {
+    const own = indentation(lines[index]);
+    // The subitem closest below the one above, if it has any: the new one goes along with them.
+    let child = null;
+    for (let i = index - 1; i >= 0; i--) {
+        if (isBlank(lines[i]))
+            continue;
+        const columns = indentation(lines[i]);
+        if (columns > own) {
+            if (items[i])
+                child = space(lines[i]);
+        } else if (items[i] && columns === own) {
+            return child ?? space(lines[i]) + indentUnit(lines, items, lines[i]);
+        } else if (items[i] || columns === 0) {
+            // Either the item this one is in already, or the end of the list.
+            return null;
+        }
+    }
+    return null;
+});
+
+/** Takes the selected items out of the one they belong to. Null if none of them is in another. */
+export const outdent = (text, start, end) => moveItems(text, start, end, (lines, items, index) => {
+    const own = indentation(lines[index]);
+    if (!own)
+        return null;
+    const parent = lines.findLastIndex((line, i) => i < index && items[i] && indentation(line) < own);
+    return parent < 0 ? '' : space(lines[parent]);
+});
+
+/**
+ * Gives the selected items the space in front that [target] finds for them, or leaves them if that is
+ * null. Their subitems come along.
+ */
+function moveItems(text, start, end, target) {
+    const old = text.split('\n');
+    const items = findItems(old);
+    const lines = [...old];
+    const [first, last] = selectedLines(text, start, end);
+    for (let index = first; index <= last;) {
+        if (!items[index]) {
+            index++;
+            continue;
+        }
+        const next = endOfItem(lines, index);
+        const from = space(lines[index]);
+        const to = target(lines, items, index);
+        for (let i = index; to !== null && i < next; i++) {
+            lines[i] = lines[i].startsWith(from) ? to + lines[i].slice(from.length)
+                : to + ' '.repeat(indentation(lines[i]) - indentation(from)) + lines[i].trimStart();
+        }
+        index = next;
+    }
+    const change = diff(text, lines.join('\n'), end);
+    // The same place in the same line, counted from its end because the change is at its start.
+    const moved = at => {
+        const line = lineAt(text, at);
+        const toEnd = startOfLine(old, line) + old[line].length - at;
+        return startOfLine(lines, line) + Math.max(0, lines[line].length - toEnd);
+    };
+    return change && {...change, selectionStart: moved(start), selectionEnd: moved(end)};
+}
+
+const space = line => /^\s*/.exec(line)[0];
+const lineAt = (text, at) => text.slice(0, at).split('\n').length - 1;
+const startOfLine = (lines, index) => lines.slice(0, index).reduce((sum, line) => sum + line.length + 1, 0);
+
+/** One more step in the style of this note; a tab, like in Obsidian, if it has no nested items yet. */
+function indentUnit(lines, items, parent) {
+    const example = lines.find((line, i) => items[i] && space(line));
+    if (!example || space(example).includes('\t'))
+        return '\t';
+    // Below a number, two spaces are not enough to count as nested.
+    const [, , mark, number, delimiter] = listItem.exec(parent);
+    return ' '.repeat(Math.max(space(example).length, (mark ?? number + delimiter).length + 1));
+}
+
+/** Which lines are list items. Those in code and in the properties at the top are not. */
+function findItems(lines) {
+    const from = frontmatterEnd(lines);
+    let fenced = false;
+    return lines.map((line, i) => {
+        if (i < from)
+            return false;
+        if (/^\s*(?:```|~~~)/.test(line)) {
+            fenced = !fenced;
+            return false;
+        }
+        return !fenced && listItem.test(line) && !isRule(line);
+    });
+}
+
+function selectedLines(text, start, end) {
+    // A selection that ends with a line break doesn't reach into the line after it.
+    const last = end > start && text[end - 1] === '\n' ? end - 1 : end;
+    return [lineAt(text, start), lineAt(text, last)];
+}
+
 function editLines(text, start, end, change) {
     const from = start === 0 ? 0 : text.lastIndexOf('\n', start - 1) + 1;
     const nextBreak = text.indexOf('\n', end);
@@ -147,8 +253,6 @@ function findLine(lines, near, expected) {
     });
     return index;
 }
-
-const indentation = line => /^\s*/.exec(line)[0].length;
 
 /** The line after the item at [index]. Whatever is indented further belongs to it. */
 function endOfItem(lines, index) {

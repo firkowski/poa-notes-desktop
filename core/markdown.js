@@ -13,6 +13,9 @@ const ordered = /^(\s*)(\d+)[.)]\s+(.*)$/;
 const callout = /^\[!([\w-]+)\][+-]?\s*(.*)$/;
 const fence = /^\s*(`{3,}|~{3,})(.*)$/;
 
+/** Deeper items are shown no further to the side, or they would run out of room. */
+const MAX_LEVEL = 6;
+
 const isSpace = char => char !== undefined && /\s/.test(char);
 const isWord = char => char !== undefined && /[\p{L}\p{Nd}]/u.test(char);
 const isBlank = text => !text.trim();
@@ -30,6 +33,8 @@ const isBlank = text => !text.trim();
 export function parse(text, maxBlocks = Infinity) {
     const lines = text.split('\n').map(line => line.endsWith('\r') ? line.slice(0, -1) : line);
     const out = [];
+    // How far the list items are indented that the current one is nested in.
+    const parents = [];
     let i = frontmatterEnd(lines);
     while (i < lines.length && out.length < maxBlocks) {
         const line = lines[i];
@@ -52,6 +57,13 @@ export function parse(text, maxBlocks = Infinity) {
             out.push(block('table', start, {text: layoutTable(rows), spans: []}));
         } else {
             const row = singleLine(line, i);
+            if (['task', 'bullet', 'ordered'].includes(row.type)) {
+                const columns = indentation(line);
+                while (parents.at(-1) >= columns)
+                    parents.pop();
+                row.level = Math.min(parents.length, MAX_LEVEL);
+                parents.push(columns);
+            }
             const previous = out.at(-1);
             const continues = previous?.type === row.type && (row.type === 'paragraph' || row.type === 'quote') &&
                 !isBlank(lines[i - 1]) && previous.level === row.level;
@@ -77,11 +89,11 @@ function singleLine(line, index) {
     if (isRule(line))
         return block('rule', index, {text: '', spans: []}, line);
     if ((found = task.exec(line)))
-        return row('task', found[3] ?? '', {level: depth(found[1]), checked: !isBlank(found[2])});
+        return row('task', found[3] ?? '', {checked: !isBlank(found[2])});
     if ((found = bullet.exec(line)))
-        return row('bullet', found[2], {level: depth(found[1]), marker: '•'});
+        return row('bullet', found[2], {marker: '•'});
     if ((found = ordered.exec(line)))
-        return row('ordered', found[3], {level: depth(found[1]), marker: `${found[2]}.`});
+        return row('ordered', found[3], {marker: `${found[2]}.`});
     const quoted = readQuote(line);
     if (quoted) {
         const title = callout.exec(quoted.body);
@@ -132,7 +144,7 @@ export function isRule(line) {
 }
 
 /** Index of the first line after YAML frontmatter, or 0 when there is none. */
-function frontmatterEnd(lines) {
+export function frontmatterEnd(lines) {
     if (lines[0].trimEnd() !== '---')
         return 0;
     return lines.findIndex((line, i) => i > 0 && line.trimEnd() === '---') + 1;
@@ -143,9 +155,15 @@ function isClosingFence(line, mark) {
     return text.length >= mark.length && [...text].every(char => char === mark[0]);
 }
 
-function depth(indent) {
-    const columns = indent.length + 3 * (indent.split('\t').length - 1);
-    return Math.min(Math.floor((columns + 1) / 3), 6);
+/** How many columns of space a line starts with. Tabs reach to the next multiple of four. */
+export function indentation(line) {
+    let columns = 0;
+    for (const char of line) {
+        if (!isSpace(char))
+            break;
+        columns += char === '\t' ? 4 - columns % 4 : 1;
+    }
+    return columns;
 }
 
 function append(to, row) {

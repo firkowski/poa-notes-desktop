@@ -24,12 +24,15 @@ const title = () => run("return global.display.focus_window?.title ?? '';");
 const isOpen = () => run(`return global.get_window_actors().some(it => it.meta_window.get_wm_class() === '${ID}');`);
 const frame = () => run('const it = global.display.focus_window.get_frame_rect(); return [it.x, it.y, it.width, it.height];');
 
-async function ctrl(symbol) {
-    run('global._keyboard.notify_keyval(Clutter.CURRENT_TIME, Clutter.KEY_Control_L, Clutter.KeyState.PRESSED);');
+async function holding(modifier, symbol) {
+    run(`global._keyboard.notify_keyval(Clutter.CURRENT_TIME, Clutter.KEY_${modifier}_L, Clutter.KeyState.PRESSED);`);
     await key(`Clutter.KEY_${symbol}`);
-    run('global._keyboard.notify_keyval(Clutter.CURRENT_TIME, Clutter.KEY_Control_L, Clutter.KeyState.RELEASED);');
+    run(`global._keyboard.notify_keyval(Clutter.CURRENT_TIME, Clutter.KEY_${modifier}_L, Clutter.KeyState.RELEASED);`);
     await sleep(30);
 }
+
+const ctrl = symbol => holding('Control', symbol);
+const shift = symbol => holding('Shift', symbol);
 
 /** Chooses something from the window's menus, by its name. */
 function choose(name) {
@@ -157,6 +160,36 @@ runAll({
         await start('');
         await type('- one\n- [ ] two');
         await holds(path, '- one\n- - [ ] two');
+    },
+
+    async 'Tab makes subtasks, and Shift+Tab takes them out again'() {
+        const path = 'Lists/Shopping.md';
+        write(path, 'Food\n- [ ] 🥚 cake');
+        await sleep(400);
+        await ctrl('End');
+        // Nothing above that it could belong to.
+        await key('Clutter.KEY_Tab');
+        await type('\n');
+        await key('Clutter.KEY_Tab');
+        await type('eggs\nflour');
+        await holds(path, 'Food\n- [ ] 🥚 cake\n\t- [ ] eggs\n\t- [ ] flour');
+        await screenshot('a3b-subtasks');
+        await shift('Tab');
+        await type('!');
+        await holds(path, 'Food\n- [ ] 🥚 cake\n\t- [ ] eggs\n- [ ] flour!');
+        await key('Clutter.KEY_Tab');
+        await ctrl('z');
+        await holds(path, 'Food\n- [ ] 🥚 cake\n\t- [ ] eggs\n- [ ] flour!');
+        // Several at once, with the cursor at the upper end of the selection.
+        await shift('Up');
+        await shift('Tab');
+        await holds(path, 'Food\n- [ ] 🥚 cake\n- [ ] eggs\n- [ ] flour!');
+        await key('Clutter.KEY_Tab');
+        await holds(path, 'Food\n- [ ] 🥚 cake\n\t- [ ] eggs\n\t- [ ] flour!');
+        // In other text it is still just a tab.
+        await ctrl('Home');
+        await key('Clutter.KEY_Tab');
+        await holds(path, '\tFood\n- [ ] 🥚 cake\n\t- [ ] eggs\n\t- [ ] flour!');
     },
 
     async 'an emptied note is saved, and others can still be opened'() {
