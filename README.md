@@ -1,5 +1,8 @@
 # Poa for GNOME
 
+> [!WARNING]
+> This app is fully vibe-coded and made for my very specific use case. You have been warned.
+
 Your list, one click away in the top bar, and a small app for all your other notes. The desktop companion
 of [Poa](https://github.com/firkowski/poa-notes), an Android notes app that keeps notes as plain Markdown
 files in a folder you choose.
